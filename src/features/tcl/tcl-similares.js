@@ -41,7 +41,6 @@ function ranquearSimilaresTcl(produtos,consulta,base,metadados){
   const autorBase = normalizarSimilaresTcl(sinaisBase.autor);
   const tituloBase = normalizarSimilaresTcl(sinaisBase.titulo);
   const contar = (termos,campo)=>termos.reduce((total,t)=>total+Number(campo.has(t)),0);
-  const vistos = new Set();
   const resultados = [];
   for(const produto of produtos){
     if(!(Number(produto.estoque)>0) || !produto.titulo || produto.codigo===base?.codigo)continue;
@@ -64,25 +63,42 @@ function ranquearSimilaresTcl(produtos,consulta,base,metadados){
     if(mesmaFrase || coincidencias[0]>1)motivos.push('Título parecido');
     else if(coincidencias[0])motivos.push('Palavra em comum no título');
     if(mesmaAutoria)motivos.push('Mesmo autor');
-    if(contexto || coincidencias[1])motivos.push('Tema em comum');
+    const mesmoTema = Boolean(contexto || (!termosContexto.size && coincidencias[1]));
+    if(mesmoTema)motivos.push('Tema em comum');
     if(sinopseEmComum>=3 || coincidencias[2])motivos.push('Termos relacionados na sinopse');
     if(!motivos.length)motivos.push('Termos associados ao tema');
-    resultados.push({produto,sinais,pontos,motivos});
+    resultados.push({produto,sinais,pontos,motivos,mesmaAutoria:Boolean(mesmaAutoria),mesmoTema});
   }
-  return resultados.sort((a,b)=>b.pontos-a.pontos || a.produto.titulo.localeCompare(b.produto.titulo,'pt-BR'))
-    .filter(({produto})=>{
-      const chave = normalizarSimilaresTcl(produto.titulo)+'/'+normalizarSimilaresTcl(produto.autor);
-      if(vistos.has(chave))return false;
-      vistos.add(chave);
-      return true;
-    }).slice(0,24);
+  return resultados.sort((a,b)=>b.pontos-a.pontos || a.produto.titulo.localeCompare(b.produto.titulo,'pt-BR'));
+}
+
+function selecionarSimilaresTcl(resultados,limite,filtros={}){
+  const vistos = new Set();
+  const selecionados = [];
+  for(const item of resultados){
+    if((filtros.autor && !item.mesmaAutoria) || (filtros.tema && !item.mesmoTema))continue;
+    if(filtros.preco!=null){
+      const preco = precoDeVendaDauer(item.produto.preco);
+      if(preco==null || preco>filtros.preco)continue;
+    }
+    const chave = normalizarSimilaresTcl(item.produto.titulo)+'/'+normalizarSimilaresTcl(item.sinais.autor);
+    if(vistos.has(chave))continue;
+    vistos.add(chave);
+    selecionados.push(item);
+    if(selecionados.length===limite)break;
+  }
+  return selecionados;
 }
 
 let consultaSimilaresTcl;
+let resultadosSimilaresTcl;
 let proximoEnriquecimentoSimilaresTcl = 0;
 
 function limparSimilaresTcl(){
   consultaSimilaresTcl?.abort();
+  resultadosSimilaresTcl = null;
+  document.getElementById('tcl-similares-autor').disabled = true;
+  document.getElementById('tcl-similares-preco').removeAttribute('aria-invalid');
   document.getElementById('tcl-similares-resultados').replaceChildren();
   document.getElementById('tcl-similares-status').textContent = '';
   document.getElementById('tcl-similares-enviar').disabled = false;
@@ -96,6 +112,43 @@ function mostrarSimilaresTcl(resultados){
       <span>${esc(produto.estoque)} em estoque · ${formatarPrecoTcl(produto.preco)}</span></li>`
   ).join('');
   document.getElementById('tcl-similares-resultados').innerHTML = html;
+}
+
+function atualizarFiltrosSimilaresTcl(){
+  if(!resultadosSimilaresTcl)return;
+  const {locais,ordenados,mensagem} = resultadosSimilaresTcl;
+  const campoAutor = document.getElementById('tcl-similares-autor');
+  const campoPreco = document.getElementById('tcl-similares-preco');
+  const valor = campoPreco.value.trim();
+  const preco = valor?precoDeVendaDauer(valor):null;
+  const estado = document.getElementById('tcl-similares-status');
+  if(valor && preco==null){
+    campoPreco.setAttribute('aria-invalid','true');
+    mostrarSimilaresTcl([]);
+    estado.textContent = 'Informe um preço máximo válido, como 59,90.';
+    return;
+  }
+  campoPreco.removeAttribute('aria-invalid');
+  const filtros = {autor:!campoAutor.disabled && campoAutor.checked,
+    tema:document.getElementById('tcl-similares-tema').checked,preco};
+  const filtrado = filtros.autor || filtros.tema || preco!=null;
+  // A IA recebe os primeiros candidatos. Com filtros, também entram as opções
+  // do catálogo que ficaram fora do grupo enviado ao modelo.
+  const base = !ordenados.length?locais:filtrado?[...ordenados,...locais]:ordenados;
+  const opcoes = selecionarSimilaresTcl(base,8,filtros);
+  mostrarSimilaresTcl(opcoes);
+  estado.textContent = filtrado&&locais.length
+    ? opcoes.length?(opcoes.length===1?'1 alternativa com os filtros selecionados.':opcoes.length+' alternativas com os filtros selecionados.')
+      :'Nenhuma alternativa corresponde aos filtros selecionados.'
+    : mensagem;
+}
+
+function exibirResultadosSimilaresTcl(locais,referencia,mensagem,ordenados=[]){
+  const campoAutor = document.getElementById('tcl-similares-autor');
+  campoAutor.disabled = !normalizarSimilaresTcl(referencia?.sinais.autor);
+  if(campoAutor.disabled)campoAutor.checked = false;
+  resultadosSimilaresTcl = {locais,ordenados,mensagem};
+  atualizarFiltrosSimilaresTcl();
 }
 
 function sugerirAPartirDaFichaTcl(){
@@ -167,27 +220,27 @@ async function buscarSimilaresTcl(event,referencia){
         locais = ranquear();
       }
     }
-    mostrarSimilaresTcl(locais);
-    estado.textContent = locais.length?'Sugestões do catálogo da unidade.':'Nenhum livro relacionado com estoque. Tente incluir o gênero, o autor ou o tema.';
+    exibirResultadosSimilaresTcl(locais,referencia,locais.length?'Sugestões do catálogo da unidade.':
+      'Nenhum livro relacionado com estoque. Tente incluir o gênero, o autor ou o tema.');
     const usuario = auth.currentUser;
     if(!usuario || usuario.uid!==ME.uid)return;
-    const lote = isbnsParaCompletarTcl(locais.slice(0,8).map(({produto})=>produto),2);
+    const lote = isbnsParaCompletarTcl(selecionarSimilaresTcl(locais,8).map(({produto})=>produto),2);
     if(lote.length && Date.now()>=proximoEnriquecimentoSimilaresTcl){
       proximoEnriquecimentoSimilaresTcl = Date.now()+60000;
-      estado.textContent = 'Sugestões do catálogo · consultando sinopses de até dois livros…';
+      exibirResultadosSimilaresTcl(locais,referencia,'Sugestões do catálogo · consultando sinopses de até dois livros…');
       await Promise.allSettled(lote.map(completarFichaBibliograficaTcl));
       if(!atual())return;
       locais = ranquear();
-      mostrarSimilaresTcl(locais);
-      estado.textContent = 'Sugestões do catálogo da unidade.';
+      exibirResultadosSimilaresTcl(locais,referencia,'Sugestões do catálogo da unidade.');
     }
-    if(locais.length<2)return;
+    const candidatos = selecionarSimilaresTcl(locais,24);
+    if(candidatos.length<2)return;
     const token = await usuario.getIdToken();
     if(!atual() || auth.currentUser?.uid!==usuario.uid)return;
     const resposta = await fetch('/api/similares',{
       method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},cache:'no-store',
       signal:AbortSignal.any([controle.signal,AbortSignal.timeout(12000)]),
-      body:JSON.stringify({consulta,referencia:referencia?.sinais,candidatos:locais.map(({sinais})=>({
+      body:JSON.stringify({consulta,referencia:referencia?.sinais,candidatos:candidatos.map(({sinais})=>({
         titulo:sinais.titulo.slice(0,160),autor:sinais.autor.slice(0,100),
         assuntos:sinais.assuntos.slice(0,180),sinopse:sinais.sinopse.slice(0,380)
       }))})
@@ -195,12 +248,11 @@ async function buscarSimilaresTcl(event,referencia){
     if(!resposta.ok || !atual())return;
     const dados = await resposta.json();
     if(!atual() || dados.origem!=='ia' || !Array.isArray(dados.indices))return;
-    const ordenados = dados.indices.filter(i=>Number.isInteger(i)).map(i=>locais[i]).filter(Boolean);
+    const ordenados = dados.indices.filter(i=>Number.isInteger(i)).map(i=>candidatos[i]).filter(Boolean);
     if(!ordenados.length)return;
-    mostrarSimilaresTcl(ordenados);
-    estado.textContent = 'Sugestões ordenadas com IA · itens com estoque na unidade.';
+    exibirResultadosSimilaresTcl(locais,referencia,'Sugestões ordenadas com IA · itens com estoque na unidade.',ordenados);
   }catch{
-    if(atual() && !document.getElementById('tcl-similares-resultados').children.length){
+    if(atual() && !resultadosSimilaresTcl){
       estado.textContent = 'Não foi possível buscar alternativas. Tente novamente.';
     }
   }finally{

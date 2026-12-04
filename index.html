@@ -126,6 +126,14 @@
             <button class="btn" id="tcl-similares-enviar" type="submit">Buscar alternativas</button>
           </div>
         </form>
+        <fieldset class="tcl-filtros-alternativas">
+          <legend>Filtrar alternativas</legend>
+          <div>
+            <label><input type="checkbox" id="tcl-similares-autor" onchange="atualizarFiltrosSimilaresTcl()" disabled> Mesmo autor</label>
+            <label><input type="checkbox" id="tcl-similares-tema" onchange="atualizarFiltrosSimilaresTcl()"> Mesmo tema</label>
+            <label for="tcl-similares-preco">Até R$ <input type="text" id="tcl-similares-preco" inputmode="decimal" maxlength="20" placeholder="Ex.: 59,90" oninput="atualizarFiltrosSimilaresTcl()"></label>
+          </div>
+        </fieldset>
         <p class="ajuda" role="status" id="tcl-similares-status"></p>
         <ul id="tcl-similares-resultados" class="tcl-similares-resultados" aria-label="Alternativas em estoque"></ul>
       </details>

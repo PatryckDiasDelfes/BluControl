@@ -642,6 +642,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .tcl-similares-form { margin-top:14px; }
 .tcl-similares-campo { display:flex; align-items:center; gap:8px; margin-top:6px; }
 .tcl-similares-campo input { flex:1; min-width:0; }
+.tcl-filtros-alternativas { border:1px solid var(--borda); border-radius:8px; margin-top:12px; padding:8px; }
+.tcl-filtros-alternativas > div { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
+.tcl-filtros-alternativas label { display:inline-flex; align-items:center; gap:5px; }
+#tcl-similares-preco { width:7.5rem; }
 .tcl-similares-resultados { list-style:none; margin:0; padding:0; }
 .tcl-similares-resultados li { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; justify-content:space-between; padding:9px 0; border-top:1px solid var(--borda); }
 .tcl-similares-resultados small { display:block; color:var(--muted); margin-top:4px; }
