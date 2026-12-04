@@ -13,7 +13,9 @@ Em **Configurações**, escolha o tema vermelho, branco ou preto. A preferência
 4. Supervisores e administradores finalizam a conferência em **Finalizar e salvar**. Em **Sessões**, administradores encontram **Editar lista** ao lado de **Limpar sessões vazias**. O histórico guarda o resultado e permite baixar a mesma conferência posteriormente.
 5. Na lista, use **Resumo** para consultar as contagens e exportar em Excel ou PDF. O relatório segue a lista e os filtros selecionados. Para resultados finalizados, abra **Configurações → Histórico de conferências**. O painel semanal soma os bipes das conferências finalizadas, de segunda a domingo, no horário de São Paulo.
 
-Em **Furos**, informe o ISBN para preencher os dados de produto disponíveis no Dauer. Se houver mais de uma unidade com o mesmo item, escolha a loja para trazer o saldo do sistema e a localização. Registre o estoque físico pela contagem.
+Faça a primeira leitura com conexão. Ao terminar, sincronize e escolha **Encerrar nesta estação** em cada aparelho. A lista fica aberta enquanto houver estações em operação. Atualize o aplicativo em todos os aparelhos antes de usar esse bloqueio.
+
+Em **Furos**, informe o ISBN para preencher os dados de produto disponíveis no Dauer. Se houver mais de uma unidade com o mesmo item, escolha a loja para trazer o saldo do sistema e a localização. Registre o estoque físico pela contagem. Supervisores e administradores podem atribuir responsável, próxima ação e prazo. Use os filtros por unidade, responsável e prazo para acompanhar os registros.
 
 O furo aparece na lista assim que o Firebase confirma a gravação. Use **Atualizar registros** para tentar a sincronização novamente. O filtro **Todos os status** inclui os registros arquivados.
 

@@ -168,12 +168,135 @@ function iniciarContinuidade(){
   atualizarFilaVisivel().catch(()=>{});
 }
 
-async function verificarFilaFechamento(listaId){
+let idEstacaoBipagem;
+const operacoesEstacao = new Map();
+const confirmacoesEstacao = new Set();
+
+function chaveEstacaoBipagem(){
+  let id = idEstacaoBipagem;
+  if(!id && navigator.locks){
+    try{id = localStorage.getItem('blu-id-estacao');}catch{}
+  }
+  return id?ME.uid+'_'+id:'';
+}
+
+function prepararEstacaoBipagem(){
+  if(chaveEstacaoBipagem())return Promise.resolve();
+  if(!navigator.locks){
+    idEstacaoBipagem = crypto.randomUUID();
+    return Promise.resolve();
+  }
+  return navigator.locks.request('blu-id-estacao',()=>{
+    if(chaveEstacaoBipagem())return;
+    const id = crypto.randomUUID();
+    try{localStorage.setItem('blu-id-estacao',id);}
+    catch{idEstacaoBipagem = id;}
+  });
+}
+
+function marcadorEstacaoBipagem(listaId){
+  return 'blu-estacao:'+firebase.app().options.projectId+':'+chaveEstacaoBipagem()+':'+listaId;
+}
+
+function estacaoConfirmada(listaId){
+  const chave = marcadorEstacaoBipagem(listaId);
+  try{
+    if(navigator.locks)return localStorage.getItem(chave)==='aberta';
+  }catch{ /* O estado em memória é exclusivo desta aba. */ }
+  return confirmacoesEstacao.has(chave);
+}
+
+function marcarEstacaoBipagem(listaId,aberta){
+  const chave = marcadorEstacaoBipagem(listaId);
+  if(aberta)confirmacoesEstacao.add(chave);
+  else confirmacoesEstacao.delete(chave);
+  if(navigator.locks){
+    try{localStorage.setItem(chave,aberta?'aberta':'encerrada');}catch{ /* Usa o estado em memória. */ }
+  }
+}
+
+async function operarEstacaoBipagem(listaId,operacao){
+  await prepararEstacaoBipagem();
+  const chave = marcadorEstacaoBipagem(listaId);
+  if(navigator.locks)return navigator.locks.request(chave,operacao);
+  const atual = (operacoesEstacao.get(chave)||Promise.resolve()).catch(()=>{}).then(operacao);
+  operacoesEstacao.set(chave,atual);
+  return atual.finally(()=>{if(operacoesEstacao.get(chave)===atual)operacoesEstacao.delete(chave);});
+}
+
+async function registrarBipeNestaEstacao(listaId,codigo){
+  return operarEstacaoBipagem(listaId,async()=>{
+    if(!estacaoConfirmada(listaId)){
+      if(!navigator.onLine)throw new Error('Conecte esta estação antes de registrar a primeira leitura da lista.');
+      const ref = listaRef(listaId);
+      const chave = chaveEstacaoBipagem();
+      await db.runTransaction(async tx=>{
+        const pai = await tx.get(ref);
+        listaAberta(pai);
+        const estacoes = pai.get('estacoesBipagem')||{};
+        if(!estacoes[chave])tx.update(ref,{estacoesBipagem:{...estacoes,[chave]:{uid:ME.uid,nome:ME.nome,inicio:timestamp()}},estacaoAlterada:chave});
+      });
+      marcarEstacaoBipagem(listaId,true);
+    }
+    return guardarEventoLocal(listaId,'bipe',codigo);
+  });
+}
+
+async function conferirPendenciasDaEstacao(listaId){
   await Promise.all([...gravacoesLocaisAtivas]);
   await sincronizarBipesPendentes();
-  if((await pendenciasLocais(ME.uid)).some(evento=>evento.listaId===listaId && evento.tipo==='bipe')){
-    throw new Error('Esta lista ainda tem bipagens pendentes neste navegador. Sincronize antes de finalizar.');
+  if((await pendenciasLocais(ME.uid)).some(e=>e.listaId===listaId && e.tipo==='bipe')){
+    throw new Error('Esta estação ainda tem bipagens pendentes. Conecte o navegador e sincronize antes de encerrar.');
   }
+}
+
+async function liberarEstacaoBipagem(listaId){
+  return operarEstacaoBipagem(listaId,async()=>{
+    const chave = chaveEstacaoBipagem();
+    await conferirPendenciasDaEstacao(listaId);
+    const ref = listaRef(listaId);
+    await db.runTransaction(async tx=>{
+      const lista = await tx.get(ref);
+      const estacoes = {...(lista.get('estacoesBipagem')||{})};
+      if(!estacoes[chave])return;
+      delete estacoes[chave];
+      tx.update(ref,{estacoesBipagem:estacoes,estacaoAlterada:chave});
+    });
+    marcarEstacaoBipagem(listaId,false);
+  });
+}
+
+function exigirEstacoesEncerradas(estacoes){
+  const nomes = Object.values(estacoes||{}).map(e=>e.nome);
+  if(nomes.length)throw new Error('Aguardando encerramento de '+nomes.length+' estação(ões): '+[...new Set(nomes)].join(', ')+
+    '. Sincronize e use Encerrar nesta estação em cada aparelho.');
+}
+
+async function verificarFilaFechamento(listaId){
+  const lista = await listaRef(listaId).get(servidor);
+  if(lista.get('estacoesBipagem')?.[chaveEstacaoBipagem()])await liberarEstacaoBipagem(listaId);
+  else await conferirPendenciasDaEstacao(listaId);
+  const atual = await listaRef(listaId).get(servidor);
+  exigirEstacoesEncerradas(atual.get('estacoesBipagem'));
+}
+
+function renderEstacoesBipagem(lista){
+  const estacoes = lista?.estacoesBipagem||{};
+  const nomes = Object.values(estacoes).map(e=>e.nome);
+  document.getElementById('bipe-estacoes-abertas').textContent = nomes.length?
+    nomes.length+' estação(ões) em aberto: '+[...new Set(nomes)].join(', '):'';
+  document.getElementById('bipe-encerrar-estacao').hidden = !ME.uid || !estacoes[chaveEstacaoBipagem()];
+}
+
+async function encerrarEstacaoAtual(){
+  const id = ME.listaAtiva;
+  const btn = document.getElementById('bipe-encerrar-estacao');
+  if(!id || btn.disabled)return;
+  btn.disabled = true;
+  fecharCamera();
+  try{await liberarEstacaoBipagem(id);toast('Estação encerrada após sincronizar as leituras.');}
+  catch(erro){toast(mensagemErro(erro));}
+  finally{btn.disabled=false;}
 }
 
 function medirAtividade(eventos){

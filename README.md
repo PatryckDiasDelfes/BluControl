@@ -154,6 +154,21 @@ As regras de segurança do Firestore controlam as permissões de leitura e grava
 
 5. Depois de salvar as variáveis, abra **Deployments** e use **Redeploy** no ambiente correspondente. No endereço gerado, faça login, consulte um ISBN e abra **Sugestões com IA**. Quando o modelo reordena as sugestões, o painel mostra **Sugestões ordenadas com IA**.
 
+## Teste automatizado da operação
+
+Em **GitHub → Actions → Teste da operação**, o build é verificado a cada push nas branches `main` e `correcoes-publicacao-e-tcl`. Use **Run workflow** e informe o endereço `https://<preview>.vercel.app` para testar os arquivos de um Preview publicado. Se a Vercel proteger o Preview, cadastre o segredo `VERCEL_AUTOMATION_BYPASS_SECRET` e a variável `VERCEL_PREVIEW_HOST` com o domínio exato do Preview no repositório.
+
+O teste usa Firebase Auth e Firestore emulados, usuários de teste e uma resposta bibliográfica simulada. Ele verifica login, importação de duas sessões, bipagem offline em outro navegador, bloqueio de fechamento, exportações Excel/PDF, ficha do TCL e filtros de Furos. Para rodar localmente com Node 22 e Java 21:
+
+```bash
+npm --prefix tests ci
+tests/node_modules/.bin/playwright install chromium
+node scripts/build.cjs
+tests/node_modules/.bin/firebase emulators:exec --project demo-blucontrol-qa --only auth,firestore 'node tests/preview.cjs'
+```
+
+Atualize as regras do Firestore e recarregue o aplicativo em todas as estações antes de usar a proteção de fechamento.
+
 ## Leitura consecutiva no TCL
 
 Com um leitor configurado para enviar **Enter** ao fim de cada leitura, bipe no campo de busca do TCL. A ficha abre com **Próximo ISBN ou código** em foco. Bipe de novo para atualizar a ficha na mesma janela. Se dois ISBNs válidos acabarem no mesmo campo, o TCL usa o último. Em um teclado de celular, a busca principal continua disponível para digitação manual.

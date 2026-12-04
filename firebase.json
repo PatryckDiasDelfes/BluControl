@@ -2,5 +2,10 @@
   "firestore": {
     "rules": "src/core/firebase/firestore.rules",
     "indexes": "firestore.indexes.json"
+  },
+  "emulators": {
+    "auth": { "port": 9098 },
+    "firestore": { "port": 8797 },
+    "ui": { "enabled": false }
   }
 }

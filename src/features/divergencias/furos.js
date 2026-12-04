@@ -1,3 +1,6 @@
+const proximasAcoesFuro = ['Recontar','Conferir movimentação','Corrigir cadastro','Validar ajuste'];
+const camposAcompanhamentoFuro = ['proximaAcao','responsavelFuro','prazoFuro'];
+
 const estadosFuro = ['Pendente','Aguardando primeira conferência','Aguardando segunda conferência','Divergência confirmada','Resolvido','Arquivado'];
 const furosAtuais = new Map();
 let pararFuros;
@@ -11,6 +14,25 @@ function carregarFiltrosFuros(){
   const filtro = document.getElementById('furos-filtro');
   if(!filtro.options.length)filtro.innerHTML = '<option value="">Sem arquivados</option><option value="todos">Todos os status</option>'+opcoes;
   document.getElementById('furo-status').innerHTML = opcoes;
+  document.getElementById('furo-proximaAcao').replaceChildren(new Option('Definir depois',''),
+    ...proximasAcoesFuro.map(acao=>new Option(acao)));
+}
+
+function assumirFuro(){
+  if(pode('supervisao'))document.getElementById('furo-responsavelFuro').value = ME.nome;
+}
+
+function prazoDoFuro(furo,hoje){
+  if(!furo.prazoFuro || ['Resolvido','Arquivado'].includes(furo.status))return '';
+  return furo.prazoFuro<hoje?'atrasado':furo.prazoFuro===hoje?'hoje':'futuro';
+}
+
+function atualizarOpcoesFuro(campo,opcoes,rotulo){
+  const select = document.getElementById(campo);
+  if(select.options.length===opcoes.length+1 && opcoes.every((opcao,i)=>select.options[i+1].value===opcao))return;
+  const valor = select.value;
+  select.replaceChildren(new Option(rotulo,''),...opcoes.map(v=>new Option(v)));
+  if(opcoes.includes(valor))select.value = valor;
 }
 
 function acompanharFuros(){
@@ -59,10 +81,20 @@ function renderFuros(){
   const status = document.getElementById('furos-filtro').value;
   const q = textoDeBusca(document.getElementById('furos-busca').value);
   const data = document.getElementById('furos-data').value;
-  const linhas = [...furosAtuais.values()].filter(f=>{
+  const registros = [...furosAtuais.values()];
+  const opcoes = campo=>[...new Set(registros.map(r=>r[campo]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  atualizarOpcoesFuro('furos-unidade',opcoes('loja'),'Todas as unidades');
+  atualizarOpcoesFuro('furos-responsavel',opcoes('responsavelFuro'),'Todos os responsáveis');
+  const unidade = document.getElementById('furos-unidade').value;
+  const responsavel = document.getElementById('furos-responsavel').value;
+  const prazo = document.getElementById('furos-prazo').value;
+  const hoje = diaArquivo.format(new Date());
+  const linhas = registros.filter(f=>{
+    if((unidade && f.loja!==unidade) || (responsavel && f.responsavelFuro!==responsavel))return false;
+    if(prazo && prazoDoFuro(f,hoje)!==prazo)return false;
     if(status!=='todos' && (status?f.status!==status:f.status==='Arquivado'))return false;
     if(data && (!dataDoFuro(f) || diaArquivo.format(dataDoFuro(f))!==data))return false;
-    return !q || [f.produto,f.codigo,f.codigoInterno,f.loja,f.autor,f.responsavel1,f.responsavel2].some(v=>textoDeBusca(v).includes(q));
+    return !q || [f.produto,f.codigo,f.codigoInterno,f.loja,f.autor,f.responsavel1,f.responsavel2,f.responsavelFuro,f.proximaAcao].some(v=>textoDeBusca(v).includes(q));
   }).sort((a,b)=>dataDoFuro(b)-dataDoFuro(a)||a.id.localeCompare(b.id));
   const contagem = linhas.length===1?'1 registro':linhas.length+' registros';
   const estados = {
@@ -71,8 +103,8 @@ function renderFuros(){
   };
   const aviso = estados[estadoFuros];
   document.getElementById('furos-status').textContent = [linhas.length || !aviso?contagem:'',aviso].filter(Boolean).join(' · ');
-  const vazio = aviso || (q || status || data ? 'Nenhum furo corresponde aos filtros.' : 'Nenhum furo registrado.');
-  document.getElementById('furos-resultados').innerHTML = paginar('pag-furos',linhas,50,JSON.stringify([q,status,data])).map(f=>{
+  const vazio = aviso || (q || status || data || unidade || responsavel || prazo ? 'Nenhum furo corresponde aos filtros.' : 'Nenhum furo registrado.');
+  document.getElementById('furos-resultados').innerHTML = paginar('pag-furos',linhas,50,JSON.stringify([q,status,data,unidade,responsavel,prazo])).map(f=>{
     const diferenca = f.estoqueFisico==null || f.estoqueSistema==null?null:f.estoqueFisico-f.estoqueSistema;
     const classe = {Pendente:'pendente',Resolvido:'ok',Arquivado:'arquivado','Divergência confirmada':'divergente'}[f.status]||'andamento';
     return `<tr role="row" class="furo-registro">
@@ -80,7 +112,13 @@ function renderFuros(){
       <td role="cell" class="furo-loja">${esc(f.loja||'—')}</td>
       <td role="cell" class="furo-situacao"><span class="furo-etiqueta ${classe}">${esc(f.status||'Sem status')}</span></td>
       <td role="cell" class="furo-dif"><small aria-hidden="true">Diferença</small>${formatarDif(diferenca)}</td>
-      <td role="cell" class="furo-autor">${esc(f.autor||'—')}</td>
+      <td role="cell" class="furo-autor">
+        <strong>${esc(f.responsavelFuro||'Sem responsável')}</strong>
+        <small class="subtabela">${esc(f.proximaAcao||'Ação a definir')}</small>
+        ${f.prazoFuro?'<small class="subtabela">'+(prazoDoFuro(f,hoje)==='atrasado'?'Em atraso · ':'Prazo · ')+
+          esc(f.prazoFuro.split('-').reverse().join('/'))+'</small>':''}
+        <small class="subtabela">Registrado por ${esc(f.autor||'—')}</small>
+      </td>
       <td role="cell" class="furo-acao"><button type="button" class="btn sec btn-sm" onclick="abrirFuro(${arg(f.id)})">Abrir</button></td></tr>`;
   }).join('')||`<tr role="row"><td role="cell" colspan="6" class="empty">${esc(vazio)}</td></tr>`;
 }
@@ -104,6 +142,9 @@ async function abrirFuro(id=''){
     el.value = furo?.[campo]??'';
     el.readOnly = !permiteEditar;
   }
+  const acompanhamento = document.getElementById('furo-acompanhamento');
+  acompanhamento.hidden = !(furo && permiteEditar);
+  for(const campo of camposAcompanhamentoFuro)document.getElementById('furo-'+campo).value = furo?.[campo]||'';
   document.getElementById('furo-etapa').value = '0';
   document.getElementById('furo-status').value = furo?.status||'Pendente';
   document.getElementById('furo-supervisao').hidden = !(furo && pode('supervisao'));
@@ -121,7 +162,7 @@ async function abrirFuro(id=''){
     if(furoEmEdicao?.id!==id)return;
     for(const doc of snap.docs){
       const v = doc.data();
-      const mudancas = camposFuro.concat('status').filter(k=>v.antes?.[k]!==v.depois?.[k])
+      const mudancas = [...camposFuro,...camposAcompanhamentoFuro,'status'].filter(k=>v.antes?.[k]!==v.depois?.[k])
         .map(k=>`${k} de ${v.antes?.[k]??'—'} para ${v.depois?.[k]??'—'}`);
       const li = document.createElement('li');
       li.textContent = [v.autor,v.at?dataBr.format(dataMs(v.at)):'',v.tipo,...mudancas].filter(Boolean).join(' · ');
@@ -247,6 +288,7 @@ async function salvarFuro(event){
     const el = document.getElementById('furo-'+k);
     return [k,el.type==='number'?(Number.isNaN(el.valueAsNumber)?null:el.valueAsNumber):txt(el.value)];
   }));
+  if(editado)for(const campo of camposAcompanhamentoFuro)valores[campo] = txt(document.getElementById('furo-'+campo).value);
   valores.codigo = codigoNormalizado(valores.codigo);
   const etapa = Number(document.getElementById('furo-etapa').value);
   const status = editado?document.getElementById('furo-status').value:'Pendente';
@@ -267,7 +309,7 @@ async function salvarFuro(event){
       const dados = {...valores,...conferencias,status,versao,ultimoHistorico:historico.id,atualizadoEm:timestamp(),
         ...(!editado?{criadoEm:timestamp(),autor:ME.nome,uid:ME.uid}:{})};
       tx.set(referencia,dados,{merge:true});
-      const antes = anterior?Object.fromEntries([...camposFuro,'status'].map(k=>[k,anterior[k]??null])):{};
+      const antes = anterior?Object.fromEntries([...camposFuro,...camposAcompanhamentoFuro,'status'].map(k=>[k,anterior[k]??null])):{};
       tx.set(historico,{antes,depois:{...valores,status},versao,uid:ME.uid,autor:ME.nome,at:timestamp(),
         tipo:!editado?'Inclusão':etapa===1?'Primeira conferência':etapa===2?'Segunda conferência':'Alteração'});
       const agora = firebase.firestore.Timestamp.now();
@@ -278,7 +320,7 @@ async function salvarFuro(event){
       const exibido = furosAtuais.get(referencia.id);
       if(!exibido || (exibido.versao||0)<dadosGravados.versao)guardarFuroExibido(referencia.id,dadosGravados);
       if(!editado){
-        for(const id of ['furos-busca','furos-filtro','furos-data'])document.getElementById(id).value = '';
+        for(const id of ['furos-busca','furos-filtro','furos-data','furos-unidade','furos-responsavel','furos-prazo'])document.getElementById(id).value = '';
         paginas.delete('pag-furos');
       }
       renderFuros();

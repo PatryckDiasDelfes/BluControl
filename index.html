@@ -183,11 +183,14 @@
         </div>
         <div class="filtros-sessoes filtros-revisao furos-filtros">
           <label>Busca <input type="search" id="furos-busca" placeholder="Produto, código, loja ou responsável" oninput="renderFuros()"></label>
+          <label>Unidade <select id="furos-unidade" onchange="renderFuros()"></select></label>
+          <label>Responsável <select id="furos-responsavel" onchange="renderFuros()"></select></label>
+          <label>Prazo <select id="furos-prazo" onchange="renderFuros()"><option value="">Todos os prazos</option><option value="atrasado">Em atraso</option><option value="hoje">Vence hoje</option><option value="futuro">A vencer</option></select></label>
           <label>Status <select id="furos-filtro" onchange="renderFuros()"></select></label>
           <label>Data do registro <input id="furos-data" type="date" onchange="renderFuros()"></label>
         </div>
         <p class="ajuda" id="furos-status" role="status"></p>
-        <div class="tbl-wrap furos-tabela"><table role="table" aria-label="Furos registrados"><thead role="rowgroup"><tr role="row"><th role="columnheader">Produto</th><th role="columnheader">Loja</th><th role="columnheader">Status</th><th role="columnheader">Diferença</th><th role="columnheader">Registrado por</th><th role="columnheader">Ação</th></tr></thead><tbody id="furos-resultados" role="rowgroup"></tbody></table></div>
+        <div class="tbl-wrap furos-tabela"><table role="table" aria-label="Furos registrados"><thead role="rowgroup"><tr role="row"><th role="columnheader">Produto</th><th role="columnheader">Loja</th><th role="columnheader">Status</th><th role="columnheader">Diferença</th><th role="columnheader">Acompanhamento</th><th role="columnheader">Ação</th></tr></thead><tbody id="furos-resultados" role="rowgroup"></tbody></table></div>
         <div id="pag-furos" class="paginacao" hidden></div>
       </section>
     </div>
@@ -295,6 +298,8 @@
           </div>
           <p class="ajuda" id="status-bipe" role="status"></p>
           <p id="continuidade-lista" class="ajuda"></p>
+          <p id="bipe-estacoes-abertas" class="ajuda" role="status"></p>
+          <button type="button" id="bipe-encerrar-estacao" class="btn sec btn-sm" onclick="encerrarEstacaoAtual()" hidden>Encerrar nesta estação</button>
           <p id="fila-bipes-status" class="ajuda" role="status"></p>
           <button id="fila-bipes-retry" class="btn sec btn-sm" type="button" onclick="sincronizarBipesPendentes()" hidden>Sincronizar pendências</button>
           <p class="ajuda camera-erro" id="camera-erro" role="status" hidden></p>
@@ -609,11 +614,11 @@
               </li>
               <li>
                 <h3>Registre os exemplares</h3>
-                <p>Escolha <strong>Bipar</strong>. Use o leitor, digite o ISBN ou toque em <strong>Usar câmera</strong> no celular. O cronômetro começa na primeira bipagem confirmada. <strong>Pausar</strong> e <strong>Retomar</strong> controlam a bipagem e a contagem do tempo.</p>
+                <p>Escolha <strong>Bipar</strong>. Use o leitor, digite o ISBN ou toque em <strong>Usar câmera</strong> no celular. Faça a primeira leitura da lista com conexão. O cronômetro começa na primeira bipagem confirmada. <strong>Pausar</strong> e <strong>Retomar</strong> controlam a bipagem e a contagem do tempo.</p>
               </li>
               <li>
                 <h3>Revise e finalize</h3>
-                <p>Abra <strong>Resumo</strong> na lista para ver as contagens e baixar o Excel ou PDF. Em <strong>Divergências</strong>, acompanhe pendências. Supervisores e administradores registram decisões e finalizam a lista em <strong>Bipar</strong>. Consulte resultados finalizados em <strong>Configurações → Histórico de conferências</strong>.</p>
+                <p>Abra <strong>Resumo</strong> na lista para ver as contagens e baixar o Excel ou PDF. Em <strong>Divergências</strong>, acompanhe pendências. Em cada aparelho, sincronize as leituras e use <strong>Encerrar nesta estação</strong>. Supervisores e administradores podem então finalizar a lista em <strong>Bipar</strong>. Consulte resultados finalizados em <strong>Configurações → Histórico de conferências</strong>.</p>
               </li>
             </ol>
           </section>
@@ -622,6 +627,7 @@
             <h2 id="manual-orientacoes">Orientações para a equipe</h2>
             <ul>
               <li>Confira o nome da lista antes de importar e antes de começar a bipar.</li>
+              <li>Em <strong>Furos</strong>, filtre por unidade, responsável e prazo. Supervisores e administradores definem a próxima ação e atribuem o acompanhamento.</li>
               <li>Abra <strong>Ver progresso por produto e tempo estimado</strong> para ver os detalhes. Use <strong>Atualizar progresso</strong> para consultar os últimos registros.</li>
               <li>Ao usar a câmera, permita o acesso, centralize o código e espere aparecer <strong>Bipe confirmado</strong> antes de passar para o próximo livro.</li>
               <li>Para bipar outro exemplar com o mesmo ISBN, afaste o código da faixa e aguarde <strong>Pronto para o próximo exemplar</strong>.</li>
@@ -716,6 +722,12 @@
     <div class="modal-header"><h3 id="furo-titulo">Registro de furo</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
     <div class="modal-body">
       <div class="campos-furo"><div class="form-group"><label for="furo-codigo">ISBN ou código</label><input type="text" id="furo-codigo" maxlength="160" required onkeydown="buscarBipeNoFuro(event)" oninput="programarConsultaFuro()"><button type="button" class="btn sec btn-sm" id="furo-consultar" onclick="consultarCatalogoNoFuro()">Buscar no catálogo</button></div><div class="form-group"><label for="furo-produto">Produto</label><input type="text" id="furo-produto" maxlength="240" required></div><div class="form-group"><label for="furo-loja">Loja</label><input type="text" id="furo-loja" maxlength="80" list="furo-unidades" required onchange="alterarLojaNoFuro()"><datalist id="furo-unidades"></datalist></div><div class="form-group"><label for="furo-codigoInterno">Código interno</label><input type="text" id="furo-codigoInterno" maxlength="160"></div><div class="form-group"><label for="furo-localizacao">Localização</label><input type="text" id="furo-localizacao" maxlength="180"></div><div class="form-group"><label for="furo-estoqueSistema">Estoque no sistema</label><input type="number" id="furo-estoqueSistema" step="1"></div><div class="form-group"><label for="furo-estoqueFisico">Estoque físico</label><input type="number" id="furo-estoqueFisico" step="1" min="0"></div><div class="form-group"><label for="furo-observacoes">Observações</label><input type="text" id="furo-observacoes" maxlength="1000"></div></div>
+      <fieldset id="furo-acompanhamento" class="campos-furo" hidden>
+        <legend>Acompanhamento</legend>
+        <div class="form-group"><label for="furo-proximaAcao">Próxima ação</label><select id="furo-proximaAcao"></select></div>
+        <div class="form-group"><label for="furo-responsavelFuro">Responsável</label><input type="text" id="furo-responsavelFuro" maxlength="60"><button type="button" class="btn sec btn-sm" onclick="assumirFuro()">Assumir</button></div>
+        <div class="form-group"><label for="furo-prazoFuro">Prazo</label><input type="date" id="furo-prazoFuro" max="9999-12-31"></div>
+      </fieldset>
       <div id="furo-supervisao" class="campos-furo" hidden>
         <div class="form-group"><label for="furo-status">Status</label><select id="furo-status"></select></div>
         <div class="form-group"><label for="furo-etapa">Registrar conferência</label><select id="furo-etapa"><option value="0">Nenhuma</option><option value="1">Primeira</option><option value="2">Segunda</option></select></div>

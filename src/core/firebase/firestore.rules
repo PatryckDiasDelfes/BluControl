@@ -157,11 +157,30 @@ service cloud.firestore {
     }
 
     match /abas/{lista} {
+      function operacaoEstacaoValida() {
+        let antes = resource.data.get('estacoesBipagem',{});
+        let depois = request.resource.data.get('estacoesBipagem',{});
+        let id = request.resource.data.get('estacaoAlterada','');
+        let estacao = depois.get(id,{});
+        return membro() && aberta(resource.data) &&
+          camposAlterados().hasOnly(['estacoesBipagem','estacaoAlterada']) &&
+          depois.diff(antes).affectedKeys().hasOnly([id]) &&
+          (id in depois ?
+            (!(id in antes) && estacao.keys().hasOnly(['uid','nome','inicio']) &&
+              estacao.uid == request.auth.uid && estacao.nome == perfilAtual().nome && estacao.inicio == request.time) :
+            (id in antes && antes[id].uid == request.auth.uid));
+      }
+      function dadosDaListaProtegidos() {
+        return !camposAlterados().hasAny(['estacoesBipagem','estacaoAlterada']) &&
+          (!camposAlterados().hasAny(['finalizadaEm','arquivadaEm','excluindo']) ||
+            resource.data.get('estacoesBipagem',{}).size() == 0);
+      }
       allow read: if membro();
       allow create: if supervisor() && aberta(request.resource.data) && request.resource.data.criadoPor == perfilAtual().nome &&
         request.resource.data.criadoPorUid == request.auth.uid && request.resource.data.criadoEm == request.time &&
-        request.resource.data.get('semBipesDiretosAntigos',false) is bool;
-      allow update: if (admin() && !camposAlterados().hasAny(['semBipesDiretosAntigos','criadoEm','criadoPor','criadoPorUid'])) ||
+        request.resource.data.get('semBipesDiretosAntigos',false) is bool &&
+        !request.resource.data.keys().hasAny(['estacoesBipagem','estacaoAlterada']);
+      allow update: if operacaoEstacaoValida() || (dadosDaListaProtegidos() && ((admin() && !camposAlterados().hasAny(['semBipesDiretosAntigos','criadoEm','criadoPor','criadoPorUid'])) ||
         (supervisor() && aberta(resource.data) &&
         camposAlterados().hasOnly(['revisao','revisaoAcompanhamento','revisaoLegados','revisaoCatalogo','versoes','catalogosPendentes','finalizadaEm']) &&
         (!camposAlterados().hasAny(['finalizadaEm']) ||
@@ -169,8 +188,8 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/conferencias/$(lista)).data.finalizadaEm == request.time))) ||
         (membro() && aberta(resource.data) && camposAlterados().hasOnly(['revisao', 'revisaoAcompanhamento']) &&
           request.resource.data.revisao == resource.data.get('revisao', 0) + 1 &&
-          request.resource.data.revisaoAcompanhamento == resource.data.get('revisaoAcompanhamento', resource.data.get('revisao', 0)) + 1);
-      allow delete: if admin();
+          request.resource.data.revisaoAcompanhamento == resource.data.get('revisaoAcompanhamento', resource.data.get('revisao', 0)) + 1)));
+      allow delete: if admin() && resource.data.get('estacoesBipagem',{}).size() == 0;
 
       match /atividadeBipagem/{id} {
         allow read: if membro();
@@ -323,11 +342,14 @@ service cloud.firestore {
           (dados.estoqueSistema == null || dados.estoqueSistema is int) &&
           (dados.estoqueFisico == null || (dados.estoqueFisico is int && dados.estoqueFisico >= 0)) &&
           dados.atualizadoEm == request.time &&
+          dados.get('proximaAcao','') in ['','Recontar','Conferir movimentação','Corrigir cadastro','Validar ajuste'] &&
+          texto(dados.get('responsavelFuro',''),60) &&
+          dados.get('prazoFuro','').matches('^([0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]))?$') &&
           dados.status in ['Pendente','Aguardando primeira conferência','Aguardando segunda conferência',
             'Divergência confirmada','Resolvido','Arquivado'] &&
           dados.keys().hasOnly(['produto','codigo','codigoInterno','loja','localizacao','observacoes','estoqueSistema',
             'estoqueFisico','status','atualizadoEm','criadoEm','autor','uid','versao','ultimoHistorico',
-            'data1','data2','responsavel1','responsavel2']);
+            'data1','data2','responsavel1','responsavel2','proximaAcao','responsavelFuro','prazoFuro']);
       }
       function temAlteracao(dados) {
         let ref = /databases/$(database)/documents/furos/$(id)/alteracoes/$(dados.ultimoHistorico);

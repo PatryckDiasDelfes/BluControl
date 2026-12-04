@@ -746,6 +746,7 @@ function atualizarEstadoBipe(){
   document.getElementById('btn-tela-cheia').hidden = telaAtual!=='bipe' || !bipando;
   const pronto = catalogoPronto(lista);
   const campo = document.getElementById('inp-bipe');
+  renderEstacoesBipagem(disponivel?lista:null);
   const estavaBloqueado = campo.disabled;
   campo.disabled = !bipando;
   document.getElementById('btn-registrar-bipe').disabled = !bipando;
@@ -809,22 +810,20 @@ async function bipar(codigoCamera){
   if(telaAtual!=='bipe' || modoConferencia!=='bipar' || !codigo || !abasBipe[listaId] || abasBipe[listaId].excluindo)return false;
   if(codigo.length>160){toast('O código excede 160 caracteres.');return false;}
   if(pausado){toast('Retome a conferência antes de bipar.');return false;}
+  const entrada = campo.value;
+  if(!pelaCamera){campo.value='';campo.focus();ativarAudioBipe();}
   try{
-    const evento = await guardarEventoLocal(listaId,'bipe',codigo);
+    const evento = await registrarBipeNestaEstacao(listaId,codigo);
     if(pelaCamera && cameraBipe?.listaId===listaId){
       cameraBipe.eventoPendente = evento.id;
       mostrarLeituraCamera(codigo,'pendente');
     }
   }catch(erro){
+    if(!pelaCamera && ME.listaAtiva===listaId && !campo.value){campo.value=entrada;campo.select();}
     exibirResultadoBipe(document.getElementById('msg-bipe'),'erro',mensagemErro(erro),'Leitura não armazenada');
     return false;
   }
   if(ME.listaAtiva===listaId && telaAtual==='bipe'){abriuTrechoBipagem = true;limiteVisualCronometro = undefined;}
-  if(!pelaCamera && codigoNormalizado(campo.value)===codigo){
-    campo.value = '';
-    ativarAudioBipe();
-    if(ME.listaAtiva===listaId && telaAtual==='bipe')campo.focus();
-  }
   previewRota = null;
   fecharAC();
   if(ME.listaAtiva===listaId){

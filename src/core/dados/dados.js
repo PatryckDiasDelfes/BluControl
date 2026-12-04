@@ -396,6 +396,7 @@ async function excluirListaNoBanco(listaId,informarProgresso){
     const [atual,ctrl] = await Promise.all([tx.get(lista),tx.get(controle)]);
     if(!atual.exists)return null;
     if(atual.get('finalizadaEm'))throw new Error('A lista não pode ser excluída.');
+    exigirEstacoesEncerradas(atual.get('estacoesBipagem'));
     if(!atual.get('excluindo'))tx.update(lista,{excluindo:true,...avancarRevisao(atual)});
     const ids = ctrl.exists?idsDoControle(ctrl):observadas;
     tx.set(controle,{ids:ids.filter(id=>id!==listaId)},{merge:true});
@@ -480,6 +481,7 @@ async function guardarConferencia(listaId,relatorio,revisao){
   await db.runTransaction(async tx=>{
     const [pai,ctrl] = await Promise.all([tx.get(lista),tx.get(controle)]);
     listaAberta(pai);
+    exigirEstacoesEncerradas(pai.get('estacoesBipagem'));
     if((pai.get('revisao')||0)!==revisao){
       throw new Error('A lista mudou durante o fechamento. Confira o resultado atualizado e tente novamente.');
     }

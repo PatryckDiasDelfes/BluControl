@@ -1,0 +1,255 @@
+const assert = require('node:assert/strict');
+const { createServer } = require('node:http');
+const { readFile } = require('node:fs/promises');
+const { resolve, extname } = require('node:path');
+const { once } = require('node:events');
+const { chromium, expect } = require('@playwright/test');
+
+const auth = 'http://127.0.0.1:9098';
+const firestore = 'http://127.0.0.1:8797';
+const project = 'demo-blucontrol-qa';
+const isbn = '9788535914849';
+const title = 'Livro de teste BluControl';
+const unit = 'Unidade de teste';
+const password = 'BluControl-teste-2026';
+const dist = resolve(__dirname, '../dist');
+const remote = process.env.BLUC_PREVIEW_URL ? new URL(process.env.BLUC_PREVIEW_URL) : null;
+if (remote && (remote.protocol !== 'https:' || !remote.hostname.endsWith('.vercel.app') ||
+    remote.username || remote.password || remote.port || remote.pathname !== '/' || remote.search || remote.hash)) {
+  throw new Error('Informe a origem HTTPS de um Preview .vercel.app.');
+}
+const origin = remote?.origin || 'http://127.0.0.1:8796';
+const bypass = remote?.hostname === process.env.BLUC_PREVIEW_HOST ? process.env.BLUC_PREVIEW_BYPASS : undefined;
+
+async function fixture(profile, name) {
+  const email = profile + '@example.test';
+  const account = await fetch(auth + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=local', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: true })
+  });
+  assert.ok(account.ok, await account.clone().text());
+  const { localId } = await account.json();
+  const result = await fetch(firestore + '/v1/projects/' + project + '/databases/(default)/documents/perfis/' + localId, {
+    method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: {
+      ativo: { booleanValue: true }, perfil: { stringValue: profile },
+      nome: { stringValue: name }, email: { stringValue: email }
+    } })
+  });
+  assert.ok(result.ok, await result.text());
+  return email;
+}
+
+async function login(browser, email) {
+  const context = await browser.newContext({ acceptDownloads: true, serviceWorkers: 'block', bypassCSP: true });
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === auth || url.origin === firestore) return route.continue();
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/api/livro') {
+      assert.equal(url.searchParams.get('isbn'), isbn);
+      return route.fulfill({ json: { isbn, titulo: title, sinopse: 'Sinopse do catálogo de teste.' } });
+    }
+    if (url.pathname.startsWith('/api/')) return route.abort();
+    const headers = { ...route.request().headers() };
+    if (bypass) headers['x-vercel-protection-bypass'] = bypass;
+    if (url.pathname === '/src/core/app/app.js' || url.pathname === '/src/features/conferencia/consultas-conferencia.js') {
+      const response = await route.fetch({ headers, maxRedirects: 0 });
+      if (!response.ok()) return route.abort();
+      const source = await response.text();
+      const emulated = url.pathname.endsWith('/app.js')
+        ? source.replace(/firebase\.initializeApp\(\{[\s\S]*?\}\);/,
+          'firebase.initializeApp({apiKey:"local",projectId:"' + project + '",authDomain:"localhost"});')
+          .replace('const auth = firebase.auth();', 'const auth = firebase.auth(); auth.useEmulator("' + auth +
+            '",{disableWarnings:true}); db.useEmulator("127.0.0.1",8797);')
+        : source.replace('https://firestore.googleapis.com', firestore);
+      if (source === emulated || (url.pathname.endsWith('/app.js') &&
+          (!emulated.includes('projectId:"' + project + '"') || !emulated.includes('db.useEmulator')))) return route.abort();
+      return route.fulfill({ response, body: emulated });
+    }
+    if (bypass) {
+      const response = await route.fetch({ headers, maxRedirects: 0 });
+      return route.fulfill({ response });
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(origin);
+  await page.locator('#login-email').fill(email);
+  await page.locator('#login-senha').fill(password);
+  await page.locator('#btn-login').click();
+  await expect(page.locator('#nav-bipe'), () => errors.join('\n')).toBeVisible({ timeout: 25000 });
+  return { page, context };
+}
+
+async function importCatalog(page) {
+  await page.locator('#nav-config').click();
+  await page.locator('#nav-fonte').click();
+  const buffer = Buffer.from(await page.evaluate(async ({ isbn, title }) => {
+    await carregarBiblioteca('xlsx');
+    const book = XLSX.utils.book_new();
+    for (const [i, section] of ['Literatura', 'Infantil'].entries()) {
+      const sheet = XLSX.utils.aoa_to_sheet([
+        ['ISBN', 'Produto', 'Preço de venda', 'Estoque', 'Localização'],
+        [i ? '9788535908855' : isbn, i ? 'Outro livro de teste' : title, 49.90, 3, section]
+      ]);
+      XLSX.utils.book_append_sheet(book, sheet, section);
+    }
+    return [...new Uint8Array(XLSX.write(book, { bookType: 'xlsx', type: 'array' }))];
+  }, { isbn, title }));
+  await page.locator('#catalogo-unidade').fill(unit);
+  await page.locator('#catalogo-arquivo').setInputFiles({ name: 'dauer-teste.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+  await page.locator('#catalogo-prever').click();
+  await page.locator('#catalogo-publicar').click({ timeout: 25000 });
+  await expect(page.locator('#catalogo-estado')).toContainText('Catálogo atualizado', { timeout: 30000 });
+
+  await page.locator('#nav-bipe').click();
+  await page.locator('#conferencia-nova').click();
+  const name = page.locator('#nova-lista-nome');
+  await name.fill('Lista de teste');
+  await name.press('Enter');
+  await expect.poll(() => page.evaluate(() => ME.listaAtiva)).not.toBeNull();
+  const list = await page.evaluate(() => ME.listaAtiva);
+  await page.locator('#nav-importar').click();
+  await page.locator('#catalogo-lista-unidade').selectOption({ label: unit });
+  await page.locator('#catalogo-lista-prever').click();
+  await expect(page.locator('#previa-sessoes tr')).toHaveCount(2);
+  await page.locator('#btn-import').click();
+  await expect.poll(() => page.evaluate(async id => (await listaRef(id).collection('sessoes').get({source:'server'})).size, list),
+    { timeout: 30000 }).toBe(2);
+  console.log('Importação do catálogo e das duas sessões confirmada.');
+  return list;
+}
+
+async function scan(page) {
+  const input = page.locator('#inp-bipe');
+  await input.fill(isbn);
+  await input.press('Enter');
+}
+
+async function verifyStations(admin, worker, list) {
+  await worker.page.locator('#nav-bipe').click();
+  await expect.poll(() => worker.page.evaluate(id => Boolean(abasBipe[id]), list)).toBe(true);
+  await worker.page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
+  await scan(worker.page);
+  await expect(worker.page.locator('#bipe-encerrar-estacao')).toBeVisible();
+  const receipts = () => admin.evaluate(async id => (await listaRef(id).collection('atividadeBipagem').get({source:'server'})).size, list);
+  await expect.poll(receipts, { timeout: 15000 }).toBe(1);
+  await worker.context.setOffline(true);
+  await scan(worker.page);
+  await expect.poll(() => worker.page.evaluate(async () => (await pendenciasLocais(ME.uid)).length)).toBe(1);
+  await expect.poll(() => admin.evaluate(async id => {
+    try { await verificarFilaFechamento(id); return ''; }
+    catch (error) { return error.message; }
+  }, list)).toContain('Operador QA');
+  const rejected = await admin.evaluate(async id => {
+    try { await listaRef(id).update({ finalizadaEm: timestamp() }); return ''; }
+    catch (error) { return error.code; }
+  }, list);
+  assert.equal(rejected, 'permission-denied');
+  await worker.context.setOffline(false);
+  await worker.page.goto(origin);
+  await expect(worker.page.locator('#nav-bipe')).toBeVisible();
+  await worker.page.locator('#nav-bipe').click();
+  await expect.poll(() => worker.page.evaluate(id => Boolean(abasBipe[id]), list)).toBe(true);
+  await worker.page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
+  await worker.page.locator('#bipe-encerrar-estacao').click();
+  await expect.poll(receipts).toBe(2);
+  await expect.poll(() => admin.evaluate(async id => Object.keys((await listaRef(id).get({source:'server'})).get('estacoesBipagem') || {}).length, list)).toBe(0);
+  await admin.evaluate(id => verificarFilaFechamento(id), list);
+  console.log('Leitura offline preservada e bloqueio entre estações confirmado na interface e no Firestore.');
+}
+
+async function verifyExportsAndTcl(page, list) {
+  await page.locator('#nav-bipe').click();
+  await page.evaluate(id => { selecionarLista(id); abrirModoConferencia('resumo'); }, list);
+  for (const [label, signature] of [['Excel', 'PK'], ['PDF', '%PDF']]) {
+    const pending = page.waitForEvent('download');
+    await page.locator('#tela-resumo').getByRole('button', { name: new RegExp(label) }).click();
+    const download = await pending;
+    assert.ok((await readFile(await download.path())).subarray(0, signature.length).equals(Buffer.from(signature)));
+  }
+  await page.locator('#nav-tcl').click();
+  await page.locator('#tcl-unidade').selectOption({ label: unit });
+  await page.locator('#tcl-busca').fill(isbn);
+  await page.locator('#tcl-busca').press('Enter');
+  await expect(page.locator('#tcl-modal')).toBeVisible();
+  await expect(page.locator('#tcl-titulo-ficha')).toHaveText(title);
+  await expect(page.locator('#tcl-modal')).toContainText('Sinopse do catálogo de teste.');
+  await page.keyboard.press('Escape');
+  console.log('Exportações Excel e PDF e ficha do TCL confirmadas.');
+}
+
+async function finalizeList(page, list) {
+  await page.locator('#nav-bipe').click();
+  await page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
+  await page.locator('#btn-finalizar').click();
+  await expect(page.locator('#modal-finalizar')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#btn-salvar-conferencia').click();
+  await expect.poll(() => page.evaluate(async id => Boolean((await listaRef(id).get({source:'server'})).get('finalizadaEm')), list),
+    { timeout: 15000 }).toBe(true);
+  console.log('Fechamento da lista depois de sincronizar as estações confirmado.');
+}
+
+async function verifyFuros(page) {
+  await page.locator('#nav-furos').click();
+  await page.getByRole('button', { name: 'Novo furo' }).click();
+  await page.locator('#furo-loja').fill(unit);
+  await page.locator('#furo-codigo').fill(isbn);
+  await page.locator('#furo-produto').fill(title);
+  await page.locator('#furo-salvar').click();
+  const row = page.locator('.furo-registro').filter({ hasText: title });
+  await row.getByRole('button', { name: 'Abrir' }).click();
+  await page.locator('#furo-proximaAcao').selectOption('Recontar');
+  await page.getByRole('button', { name: 'Assumir' }).click();
+  await page.locator('#furo-prazoFuro').fill('2020-01-01');
+  await page.locator('#furo-salvar').click();
+  await expect(row).toContainText('01/01/2020');
+  await page.locator('#furos-unidade').selectOption(unit);
+  await page.locator('#furos-responsavel').selectOption('Admin QA');
+  await page.locator('#furos-prazo').selectOption('atrasado');
+  await expect(row).toContainText('Recontar');
+  await expect(row).toContainText('Em atraso');
+  console.log('Acompanhamento e filtros de Furos confirmados.');
+}
+
+async function main() {
+  const server = createServer(async (req, res) => {
+    try {
+      const file = resolve(dist, '.' + decodeURIComponent(new URL(req.url, origin).pathname.replace(/^\/$/, '/index.html')));
+      if (!file.startsWith(dist + '/')) throw new Error('Caminho inválido');
+      const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.json': 'application/json' };
+      res.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream');
+      const body = await readFile(file);
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  if (!remote) { server.listen(8796, '127.0.0.1'); await once(server, 'listening'); }
+  let browser;
+  try {
+    const [adminEmail, operatorEmail] = await Promise.all([fixture('administrador', 'Admin QA'), fixture('operador', 'Operador QA')]);
+    browser = await chromium.launch({
+      executablePath: process.env.BLUC_CHROMIUM || undefined,
+      args: ['--disable-features=LocalNetworkAccessChecks,LocalNetworkAccess,PrivateNetworkAccessSendPreflights']
+    });
+    const [admin, worker] = await Promise.all([login(browser, adminEmail), login(browser, operatorEmail)]);
+    const list = await importCatalog(admin.page);
+    await verifyStations(admin.page, worker, list);
+    await verifyExportsAndTcl(admin.page, list);
+    await finalizeList(admin.page, list);
+    await verifyFuros(admin.page);
+  } finally {
+    await browser?.close();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,2 +1,7 @@
 /dist/
 /.vercel/
+/tests/node_modules/
+/tests/playwright-report/
+/tests/test-results/
+/firebase-debug.log
+/firestore-debug.log

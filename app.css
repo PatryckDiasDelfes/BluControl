@@ -485,6 +485,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 
 .campos-furo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:0 12px}
 .campos-furo input[type=number]{width:100%;padding:9px;background:var(--bg3);color:var(--texto);border:1px solid var(--borda);border-radius:8px}
+#furo-acompanhamento{margin-top:12px;padding:10px;border:1px solid var(--borda);border-radius:8px;min-width:0}
+#furo-acompanhamento legend{padding:0 6px;color:var(--texto);font-weight:600}
 .historico-furo{padding-left:20px;color:var(--texto-suave);line-height:1.5}
 .historico-furo:empty,#fila-bipes-status:empty{display:none}
 #tela-furos .furos-acoes{margin-bottom:12px;justify-content:space-between}

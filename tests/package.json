@@ -1,0 +1,8 @@
+{
+  "name": "blucontrol-preview",
+  "private": true,
+  "devDependencies": {
+    "@playwright/test": "1.57.0",
+    "firebase-tools": "14.24.0"
+  }
+}

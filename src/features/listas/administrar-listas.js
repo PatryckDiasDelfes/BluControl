@@ -47,6 +47,7 @@ async function arquivarLista(){
       const controle = controleListasRef();
       const [lista,ctrl] = await Promise.all([tx.get(ref),tx.get(controle)]);
       listaAberta(lista);
+      exigirEstacoesEncerradas(lista.get('estacoesBipagem'));
       tx.update(ref,{arquivadaEm:timestamp(),arquivadaPor:ME.uid,...avancarRevisao(lista)});
       tx.set(controle,{ids:(ctrl.exists?idsDoControle(ctrl):observadas).filter(atual=>atual!==id)});
     });
