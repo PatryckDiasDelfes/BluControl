@@ -99,7 +99,7 @@
         <div class="filtros-sessoes filtros-revisao tcl-busca-linha">
           <label>Unidade <select id="tcl-unidade" onchange="carregarTcl()"></select></label>
           <label>Buscar ou bipar código <input type="search" id="tcl-busca" placeholder="Título, autor, ISBN ou código" autocomplete="off" oninput="programarBuscaTcl()" onkeydown="localizarBipeTcl(event)"></label>
-          <button type="button" class="btn sec" id="tcl-consultar-isbn" onclick="solicitarCodigoTcl(document.getElementById('tcl-busca').value)" disabled>Consultar ISBN</button>
+          <button type="button" class="btn sec" id="tcl-consultar-isbn" onclick="solicitarCodigoTcl(document.getElementById('tcl-busca'))" disabled>Consultar ISBN</button>
         </div>
         <details class="tcl-filtros" id="tcl-filtros">
           <summary>Filtros do catálogo</summary>
@@ -606,12 +606,20 @@
     <div class="modal-footer"><button type="button" class="btn sec" onclick="arquivarLista()">Arquivar lista</button><button type="submit" class="btn">Salvar nome</button></div>
   </form>
 </dialog>
-<dialog id="tcl-modal" class="modal modal-ferramenta tcl-dialogo" aria-labelledby="tcl-titulo-ficha">
+<dialog id="tcl-modal" class="modal modal-ferramenta tcl-dialogo" aria-labelledby="tcl-titulo-ficha" onclose="selecionarBuscaAposFichaTcl()">
   <header class="tcl-modal-barra">
     <span>Ficha do livro</span>
-    <button type="button" class="btn-x" aria-label="Fechar ficha" autofocus onclick="this.closest('dialog').close()">×</button>
+    <button type="button" class="btn-x" aria-label="Fechar ficha" onclick="this.closest('dialog').close()">×</button>
   </header>
   <div class="tcl-modal-corpo">
+    <form class="tcl-proximo" onsubmit="event.preventDefault();solicitarCodigoTcl(document.getElementById('tcl-proximo-isbn'))">
+      <label for="tcl-proximo-isbn">Próximo ISBN ou código</label>
+      <div class="tcl-similares-campo">
+        <input id="tcl-proximo-isbn" type="text" inputmode="none" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Bipe o próximo livro" autofocus onkeydown="localizarBipeTcl(event)">
+        <button class="btn sec btn-sm" type="submit">Abrir ficha</button>
+      </div>
+      <p class="ajuda" role="status" id="tcl-proximo-status" hidden></p>
+    </form>
     <div class="tcl-livro">
       <div class="tcl-capa"><span id="tcl-capa-vazia">Capa indisponível</span><img id="tcl-capa" alt="" referrerpolicy="no-referrer" hidden></div>
       <div class="tcl-identidade">

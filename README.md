@@ -131,22 +131,32 @@ Os perfis disponíveis são:
 
 As regras de segurança do Firestore controlam as permissões de leitura e gravação dos dados.
 
-## 🚀 Implantação
+## Ativação na Vercel
 
-A aplicação pode ser publicada utilizando a plataforma Vercel, integrada ao Firebase.
+1. Em **Add New → Project**, importe `PatryckDiasDelfes/BluControl`. Se já houver um projeto Vercel, confira a conexão em **Settings → Git**.
+2. Use a raiz do repositório em **Root Directory**. A configuração versionada em `vercel.json` usa o preset **Other**, o build `node scripts/build.cjs` e a saída `dist`. Pelo Git, a branch `correcoes-publicacao-e-tcl` pode ser validada em **Preview** antes da publicação na branch de produção.
+3. No Firebase, habilite o login por e-mail e senha e confirme que as contas têm perfis ativos no Firestore. Para um banco compartilhado, preserve as regras e índices de outros aplicativos. Na raiz do repositório, publique a configuração e aguarde os índices ficarem ativos:
 
-Etapas gerais:
+   ```bash
+   firebase deploy --only firestore:rules,firestore:indexes --project conferencia-blu
+   ```
 
-1. Configure um projeto no Firebase.
-2. Habilite o Firebase Authentication com e-mail e senha.
-3. Configure o Cloud Firestore.
-4. Atualize as configurações de conexão no projeto.
-5. Publique as regras de segurança e os índices do Firestore.
-6. Configure o repositório na Vercel.
-7. Configure as variáveis de ambiente necessárias para as consultas bibliográficas.
-8. Realize os testes de autenticação, permissões e operações.
+   Se usar outro projeto Firebase, atualize a configuração em `src/core/app/app.js`, use o ID correspondente no comando e defina `BLULIVRO_FIREBASE_PROJECT_ID` na Vercel.
 
-**Importante:** revise as regras e os índices antes da publicação. Caso o Firebase seja compartilhado com outros sistemas, preserve as configurações existentes.
+4. Na Vercel, abra **Settings → Environment Variables** e selecione o ambiente em que a variável será usada (**Preview** ou **Production**). Mantenha as chaves como variáveis do servidor.
+
+   | Variável | Uso |
+   | --- | --- |
+   | `OPENAI_API_KEY` | Ativa a ordenação por IA em **TCL → Encontrar livros parecidos**. A busca do catálogo funciona sem a chave. |
+   | `BLULIVRO_OPENAI_MODEL` | Opcional. O padrão é `gpt-4.1-mini`. |
+   | `GOOGLE_BOOKS_API_KEY` | Opcional. Usa a cota do seu projeto no Google Books. |
+   | `ISBNDB_API_KEY` | Opcional. Habilita a fonte ISBNdb para contas com acesso. |
+
+5. Depois de salvar as variáveis, abra **Deployments** e use **Redeploy** no ambiente correspondente. No endereço gerado, faça login, consulte um ISBN e abra **Encontrar livros parecidos**. Quando o modelo reordena as sugestões, o painel mostra **Sugestões ordenadas com IA**.
+
+## Leitura consecutiva no TCL
+
+Com um leitor configurado para enviar **Enter** ao fim de cada leitura, bipe no campo de busca do TCL. A ficha abre com **Próximo ISBN ou código** em foco. Bipe de novo para atualizar a ficha na mesma janela. Se dois ISBNs válidos acabarem no mesmo campo, o TCL usa o último. Em um teclado de celular, a busca principal continua disponível para digitação manual.
 
 ## 📱 Aplicação
 

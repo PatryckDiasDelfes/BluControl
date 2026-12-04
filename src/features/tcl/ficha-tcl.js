@@ -136,6 +136,11 @@ function statusFichaTcl(texto,fonte){
   else link.removeAttribute('href');
 }
 
+function selecionarBuscaAposFichaTcl(){
+  const busca = document.getElementById('tcl-busca');
+  if(document.activeElement===busca)busca.select();
+}
+
 async function abrirFichaTcl(produto,codigoDigitado=''){
   const modal = document.getElementById('tcl-modal');
   const unidade = unidadesCatalogo.find(u=>u.id===document.getElementById('tcl-unidade').value);
@@ -144,6 +149,10 @@ async function abrirFichaTcl(produto,codigoDigitado=''){
     produto,isbn:isbn||produto?.isbn,isbnValidado:isbn,unidade,tituloEspera:'Consultando ISBN',capasFalhas:new Set(),
     disponibilidade:indiceTcl?'Este ISBN não consta no catálogo da unidade.':'Catálogo da unidade indisponível.'
   };
+  document.getElementById('tcl-proximo-isbn').value = '';
+  const aviso = document.getElementById('tcl-proximo-status');
+  aviso.hidden = true;
+  aviso.textContent = '';
   document.getElementById('tcl-sinopse').open = true;
   const outras = document.getElementById('tcl-outras');
   outras.hidden = !isbn && !produto?.codigo || !unidadesCatalogo.some(u=>u.id!==unidade?.id);

@@ -406,7 +406,7 @@ async function carregarTcl(){
 function resolverCodigoPendenteTcl(unidade){
   const pendente = codigoPendenteTcl;
   codigoPendenteTcl = null;
-  if(telaAtual==='tcl' && pendente && (!pendente.unidade || pendente.unidade===unidade))abrirCodigoTcl(pendente.codigo);
+  if(telaAtual==='tcl' && pendente && (!pendente.unidade || pendente.unidade===unidade))abrirCodigoTcl(pendente.codigo,pendente.campo);
 }
 
 function prepararBuscaTcl(produtos){
@@ -459,27 +459,57 @@ function renderTcl(){
 }
 
 function localizarBipeTcl(event){
-  if(event.key!=='Enter')return;
+  if(event.key!=='Enter' || event.isComposing)return;
   event.preventDefault();
-  if(!event.repeat)solicitarCodigoTcl(event.currentTarget.value);
+  if(!event.repeat)solicitarCodigoTcl(event.currentTarget);
 }
 
-function solicitarCodigoTcl(valor){
-  const codigo = codigoNormalizado(valor);
-  if(!codigo)return;
+function ultimoIsbnConcatenadoTcl(valor){
+  const compacto = valor.toUpperCase().replace(/[\s-]/g,'');
+  if(![20,23,26].includes(compacto.length))return '';
+  const pares = [13,10].map(tamanho=>[isbnCanonico(compacto.slice(0,tamanho)),isbnCanonico(compacto.slice(tamanho))])
+    .filter(([anterior,proximo])=>anterior && proximo);
+  const anterior = fichaTclAtual?.isbnValidado || isbnCanonico(document.getElementById('tcl-busca').value);
+  return pares.find(([isbn])=>isbn===anterior)?.[1] || (pares.length===1?pares[0][1]:'');
+}
+
+function solicitarCodigoTcl(campo){
+  const bruto = codigoNormalizado(campo.value);
+  if(!bruto)return;
+  const codigo = indiceTcl?.porCodigo.has(bruto)?bruto:
+    isbnCanonico(bruto)||ultimoIsbnConcatenadoTcl(bruto)||bruto;
   if(carregandoTcl){
-    codigoPendenteTcl = {codigo,unidade:document.getElementById('tcl-unidade').value};
+    codigoPendenteTcl = {codigo,campo,unidade:document.getElementById('tcl-unidade').value};
     document.getElementById('tcl-status').textContent = 'Carregando catálogo para consultar este código…';
+    campo.select();
     return;
   }
-  renderTcl();
-  abrirCodigoTcl(codigo);
+  abrirCodigoTcl(codigo,campo);
 }
 
-function abrirCodigoTcl(codigo){
+function abrirCodigoTcl(codigo,campo){
   const isbn = isbnCanonico(codigo);
   const exato = indiceTcl?.porCodigo.get(codigo)||indiceTcl?.porCodigo.get(isbn);
-  if(exato || isbn)abrirFichaTcl(exato,isbn);
+  const proximo = document.getElementById('tcl-proximo-isbn');
+  const aviso = document.getElementById('tcl-proximo-status');
+  if(!exato && !isbn){
+    if(campo===proximo){
+      aviso.textContent = 'Código não encontrado. Confira a leitura e tente novamente.';
+      aviso.hidden = false;
+      proximo.select();
+    }else renderTcl();
+    return;
+  }
+  const busca = document.getElementById('tcl-busca');
+  busca.value = codigo;
+  document.getElementById('tcl-consultar-isbn').disabled = !isbn;
+  if(campo===busca){
+    busca.focus();
+    busca.select();
+  }
+  renderTcl();
+  abrirFichaTcl(exato,isbn);
+  proximo.focus({preventScroll:true});
 }
 
 function mostrarProdutoTcl(codigo){
