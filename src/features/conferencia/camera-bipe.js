@@ -230,7 +230,7 @@ async function lerQuadroCamera(estado){
       return;
     }
     if(document.getElementById('inp-bipe').disabled){
-      mensagemCamera('Aguardando as sessões da lista…');
+      mensagemCamera('Aguardando as seções da lista…');
       return;
     }
     if(estado.video.readyState<2 || !estado.video.videoWidth || !estado.video.clientWidth || !estado.video.clientHeight)return;

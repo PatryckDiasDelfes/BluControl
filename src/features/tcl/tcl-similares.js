@@ -112,6 +112,7 @@ function mensagemConversaTcl(papel,texto){
   mensagem.append(autor,corpo);
   painel.append(mensagem);
   painel.hidden = false;
+  document.getElementById('tcl-exemplos').hidden = true;
   if(painel.children.length>30)painel.firstElementChild.remove();
   painel.scrollTop = painel.scrollHeight;
 }
@@ -150,6 +151,8 @@ function limparSimilaresTcl(){
   const historico = document.getElementById('tcl-historico-ia');
   historico.replaceChildren();
   historico.hidden = true;
+  document.getElementById('tcl-exemplos').hidden = false;
+  ocultarConsultaLiterariaTcl();
   document.getElementById('tcl-similares-autor').checked = false;
   document.getElementById('tcl-similares-tema').checked = false;
   document.getElementById('tcl-similares-preco').value = '';
@@ -249,6 +252,36 @@ async function pedirIaDoTcl(usuario,controle,dados){
   return resposta.ok?resposta.json():null;
 }
 
+function exemploDeConsultaTcl(botao){
+  const campo = document.getElementById('tcl-similares-busca');
+  campo.value = botao.textContent.trim();
+  campo.focus();
+}
+
+function ocultarConsultaLiterariaTcl(){
+  const painel = document.getElementById('tcl-livro-citado');
+  painel.hidden = true;
+  painel.replaceChildren();
+}
+
+function mostrarConsultaLiterariaTcl(plano,indice){
+  const resposta = plano?.resposta || 'Não consegui confirmar essa informação agora. Tente informar o nome completo da obra ou da saga.';
+  mensagemConversaTcl('assistente',resposta);
+  conversaSimilaresTcl.push('Assistente: '+resposta);
+  const citado = normalizarSimilaresTcl(plano?.livroCitado);
+  const produtos = citado && indice?.produtos.filter(p=>normalizarSimilaresTcl(p.titulo)===citado);
+  if(!produtos?.length)return;
+  const produto = produtos.find(p=>Number(p.estoque)>0)||produtos[0];
+  const painel = document.getElementById('tcl-livro-citado');
+  const botao = document.createElement('button');
+  botao.type = 'button';
+  botao.className = 'btn sec btn-sm';
+  botao.textContent = 'Ver no catálogo: '+produto.titulo;
+  botao.onclick = ()=>mostrarProdutoTcl(produto.codigo);
+  painel.append(botao);
+  painel.hidden = false;
+}
+
 async function buscarSimilaresTcl(event,referencia){
   event?.preventDefault();
   const campo = document.getElementById('tcl-similares-busca');
@@ -257,20 +290,34 @@ async function buscarSimilaresTcl(event,referencia){
   const consulta = campo.value.trim();
   if(botao.disabled || consulta.length<2)return;
   const indice = indiceTcl;
-  if(!indice){estado.textContent = 'Selecione uma unidade com catálogo carregado.';return;}
   const controle = consultaSimilaresTcl = new AbortController();
-  const atual = ()=>!controle.signal.aborted && indiceTcl===indice && telaAtual==='tcl';
+  const atual = ()=>!controle.signal.aborted && telaAtual==='tcl';
   const historico = conversaSimilaresTcl.slice(-6);
   conversaSimilaresTcl = [...historico,consulta];
   mensagemConversaTcl('atendente',consulta);
   campo.value = '';
   botao.disabled = true;
-  estado.textContent = 'Buscando alternativas com estoque nesta unidade…';
-  mostrarEstadoIaTcl();
-  const consultaDePreco = aplicarOrcamentoDaConversaTcl(consulta);
+  ocultarConsultaLiterariaTcl();
+  mostrarEstadoIaTcl('Processando seu pedido…','carregando');
   const usuario = auth.currentUser;
   try{
-    const planoPendente = pedirIaDoTcl(usuario,controle,{acao:'interpretar',consulta,historico}).catch(()=>null);
+    const plano = await pedirIaDoTcl(usuario,controle,{acao:'interpretar',consulta,historico}).catch(()=>null);
+    if(!atual())return;
+    const parecePergunta = /^(?:(?:e )?(?:qual|quais|quem|quando|quantos|quantas|como)|em que)\b/.test(textoDeBusca(consulta)) &&
+      !/\b(?:parecid[oa]s?|semelhantes?|recomenda|estoque|disponivel)\b/.test(textoDeBusca(consulta));
+    if(plano?.tipo==='pergunta' || (!plano?.tipo && parecePergunta)){
+      mostrarConsultaLiterariaTcl(plano,indiceTcl);
+      mostrarEstadoIaTcl(plano?.resposta?'':'Resposta indisponível',plano?.resposta?'ativo':'catalogo');
+      estado.textContent = resultadosSimilaresTcl?'As últimas recomendações continuam disponíveis.':'Peça sugestões para ver livros em estoque nesta unidade.';
+      return;
+    }
+    if(!indice){
+      mensagemConversaTcl('assistente','Selecione uma unidade com catálogo para ver recomendações em estoque.');
+      mostrarEstadoIaTcl();
+      return;
+    }
+    estado.textContent = 'Buscando alternativas com estoque nesta unidade…';
+    const consultaDePreco = aplicarOrcamentoDaConversaTcl(consulta);
     await recuperarBibliografiaTcl();
     if(!atual())return;
     const isbn = isbnCanonico(consulta);
@@ -288,8 +335,6 @@ async function buscarSimilaresTcl(event,referencia){
     let locais = ranquear();
     const mostrarLocais = mensagem=>exibirResultadosSimilaresTcl(locais,referencia,mensagem);
     if(locais.length && !resultadosSimilaresTcl)mostrarLocais('Alternativas do catálogo da unidade.');
-    const plano = await planoPendente;
-    if(!atual())return;
     if(plano?.origem==='ia'){
       const assuntos = Array.isArray(plano.temas)?plano.temas.filter(t=>typeof t==='string'):[];
       const excluir = Array.isArray(plano.excluir)?plano.excluir.filter(t=>typeof t==='string'):[];

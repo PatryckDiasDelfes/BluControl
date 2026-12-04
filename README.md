@@ -13,7 +13,7 @@ Desenvolver uma plataforma que facilite o controle operacional, reduza inconsist
 
 ## ⚙️ Funcionalidades
 
-- **Conferência de estoque:** controle de inventários por listas, sessões e produtos.
+- **Conferência de estoque:** controle de inventários por listas, seções e produtos.
 - **Leitura de códigos de barras:** bipagem por leitor ou câmera do dispositivo.
 - **Gestão de divergências:** identificação, revisão e acompanhamento de inconsistências.
 - **Consulta de livros (TCL):** pesquisa de produtos, preços, disponibilidade e localização.
@@ -135,7 +135,7 @@ As regras de segurança do Firestore controlam as permissões de leitura e grava
 
 1. Em **Add New → Project**, importe `PatryckDiasDelfes/BluControl`. Se já houver um projeto Vercel, confira a conexão em **Settings → Git**.
 2. Use a raiz do repositório em **Root Directory**. A configuração versionada em `vercel.json` usa o preset **Other**, o build `node scripts/build.cjs` e a saída `dist`. Pelo Git, a branch `correcoes-publicacao-e-tcl` pode ser validada em **Preview** antes da publicação na branch de produção.
-3. No Firebase, habilite o login por e-mail e senha e confirme que as contas têm perfis ativos no Firestore. Para um banco compartilhado, preserve as regras e índices de outros aplicativos. Na raiz do repositório, publique a configuração e aguarde os índices ficarem ativos:
+3. No Firebase, abra **Authentication → Sign-in method** e habilite **Anonymous** e **Email/Password**. Confirme que administradores e supervisores têm perfis ativos no Firestore. Operadores abrem a página diretamente. O link concede as permissões de operador a quem acessá-lo. Para um banco compartilhado, preserve as regras e índices de outros aplicativos. Na raiz do repositório, publique a configuração e aguarde os índices ficarem ativos:
 
    ```bash
    firebase deploy --only firestore:rules,firestore:indexes --project conferencia-blu
@@ -147,18 +147,18 @@ As regras de segurança do Firestore controlam as permissões de leitura e grava
 
    | Variável | Uso |
    | --- | --- |
-   | `OPENAI_API_KEY` | Ativa a ordenação por IA em **TCL → Sugestões com IA**. A busca do catálogo funciona sem a chave. |
+   | `OPENAI_API_KEY` | Ativa perguntas sobre livros e a ordenação de recomendações em **TCL → Assistente de livros**. A busca do catálogo funciona sem a chave. |
    | `BLULIVRO_OPENAI_MODEL` | Opcional. O padrão é `gpt-4.1-mini`. |
    | `GOOGLE_BOOKS_API_KEY` | Opcional. Usa a cota do seu projeto no Google Books. |
    | `ISBNDB_API_KEY` | Opcional. Habilita a fonte ISBNdb para contas com acesso. |
 
-5. Depois de salvar as variáveis, abra **Deployments** e use **Redeploy** no ambiente correspondente. No endereço gerado, faça login, consulte um ISBN e abra **Sugestões com IA**. Quando o modelo reordena as sugestões, o painel mostra **Sugestões ordenadas com IA**.
+5. Depois de salvar as variáveis, abra **Deployments** e use **Redeploy** no ambiente correspondente. No endereço gerado, faça login, consulte um ISBN e abra o **Assistente de livros**. Quando o modelo reordena as sugestões, o painel mostra **Sugestões ordenadas com IA**.
 
 ## Teste automatizado da operação
 
 Em **GitHub → Actions → Teste da operação**, o build é verificado a cada push nas branches `main` e `correcoes-publicacao-e-tcl`. Use **Run workflow** e informe o endereço `https://<preview>.vercel.app` para testar os arquivos de um Preview publicado. Se a Vercel proteger o Preview, cadastre o segredo `VERCEL_AUTOMATION_BYPASS_SECRET` e a variável `VERCEL_PREVIEW_HOST` com o domínio exato do Preview no repositório.
 
-O teste usa Firebase Auth e Firestore emulados, usuários de teste e uma resposta bibliográfica simulada. Ele verifica login, importação de duas sessões, bipagem offline em outro navegador, bloqueio de fechamento, exportações Excel/PDF, ficha do TCL e filtros de Furos. Para rodar localmente com Node 22 e Java 21:
+O teste usa Firebase Auth e Firestore emulados, um administrador de teste, um operador anônimo e respostas simuladas das APIs de livros e IA. Ele verifica o login de gestão, a separação de permissões, importação de duas seções, bipagem offline em outro navegador, bloqueio de fechamento, exportações Excel/PDF, ficha do TCL, correção de grafia, perguntas sobre sagas e filtros de Furos. Para rodar localmente com Node 22 e Java 21:
 
 ```bash
 npm --prefix tests ci

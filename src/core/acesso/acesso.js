@@ -24,7 +24,7 @@ function acompanharInatividade(){
 }
 
 function verificarPrazoSessao(){
-  if(!auth.currentUser || !sessaoIniciada)return false;
+  if(!modoGestao || !auth.currentUser || !sessaoIniciada)return false;
   if(Date.now()-ultimaInteracao<inatividadeSessao && !(vencimentoSessao && Date.now()>=vencimentoSessao))return false;
   if(!mensagemDeSaida){
     mensagemDeSaida = 'Sua sessão expirou. Entre novamente.';
@@ -50,12 +50,45 @@ function mostrarEstadoLogin(mensagem='',ocupado=false){
   document.getElementById('btn-recuperar-senha').disabled = ocupado;
 }
 
+function abrirModoAcesso(gestao){
+  const destino = new URL(location.href);
+  if(gestao)destino.searchParams.set('acesso','gestao');
+  else destino.searchParams.delete('acesso');
+  location.assign(destino);
+}
+
+async function entrarComoOperador(){
+  const estado = document.getElementById('operador-estado');
+  const botao = document.getElementById('btn-reabrir-operador');
+  botao.hidden = true;
+  estado.textContent = 'Abrindo em modo operador…';
+  try{await auth.signInAnonymously();}
+  catch(erro){
+    estado.textContent = ['auth/operation-not-allowed','auth/admin-restricted-operation'].includes(erro.code)
+      ?'O acesso de operador ainda precisa ser ativado no Firebase.'
+      :'Não foi possível abrir o modo operador. Confira a conexão e tente novamente.';
+    botao.hidden = false;
+  }
+}
+
 function observarAcesso(){
+  document.getElementById('form-login').hidden = !modoGestao;
+  document.getElementById('acesso-operador').hidden = modoGestao;
+  document.getElementById('conta-gestao').hidden = modoGestao;
+  document.getElementById('conta-sair').hidden = !modoGestao;
   auth.onAuthStateChanged(user=>{
+    if(!modoGestao){
+      if(!user){entrarComoOperador();return;}
+      if(!user.isAnonymous){auth.signOut().catch(()=>{});return;}
+      if(sessaoIniciada && ME.uid!==user.uid){location.reload();return;}
+      ativarPerfil(user,{nome:'Operador',perfil:'operador'},'');
+      return;
+    }
     pararPerfilAtual?.();
     pararPerfilAtual = null;
     if(!user){
       if(sessaoIniciada){
+        if(!mensagemDeSaida){abrirModoAcesso(false);return;}
         document.getElementById('app').style.display = 'none';
         try{if(mensagemDeSaida)sessionStorage.setItem('blu_login_aviso',mensagemDeSaida);}catch{}
         location.reload();
@@ -80,8 +113,8 @@ function observarAcesso(){
       if(snap.metadata.fromCache || snap.metadata.hasPendingWrites)return;
       const perfil = snap.data();
       const email = user.email.toLowerCase();
-      if(!perfil?.ativo || perfil.email!==email || !Object.hasOwn(nomesDosPerfis,perfil.perfil) || !txt(perfil.nome)){
-        mensagemDeSaida = 'Sua conta precisa de um perfil ativo. Fale com o administrador.';
+      if(!perfil?.ativo || perfil.email!==email || !['supervisor','administrador'].includes(perfil.perfil) || !txt(perfil.nome)){
+        mensagemDeSaida = 'Entre com uma conta ativa de administrador ou supervisor. Para operar, use Voltar ao modo operador.';
         if(sessaoIniciada)document.getElementById('app').style.display = 'none';
         auth.signOut().catch(erro=>mostrarEstadoLogin(mensagemErro(erro)));
         return;
@@ -102,12 +135,9 @@ function observarAcesso(){
         mostrarEstadoLogin(mensagemErro(erro));
         return;
       }
-      Object.assign(ME,{uid:user.uid,email,nome:perfil.nome,perfil:perfil.perfil});
-      try{ME.cor = corSegura(localStorage.getItem('blu_cor_'+ME.uid) || localStorage.getItem('blu_cor'));}catch{}
+      ativarPerfil(user,perfil,email);
       mensagemDeSaida = '';
       document.getElementById('login-senha').value = '';
-      atualizarControlesAcesso();
-      iniciar();
       if(loginSolicitado){loginSolicitado=false;registrarAuditoria('Login');}
       observarPoliticaDeSessao();
     },erro=>{
@@ -116,6 +146,13 @@ function observarAcesso(){
       auth.signOut().catch(()=>mostrarEstadoLogin(mensagemDeSaida));
     });
   });
+}
+
+function ativarPerfil(user,perfil,email){
+  Object.assign(ME,{uid:user.uid,email,nome:perfil.nome,perfil:perfil.perfil});
+  try{ME.cor = corSegura(localStorage.getItem('blu_cor_'+ME.uid) || localStorage.getItem('blu_cor'));}catch{}
+  atualizarControlesAcesso();
+  iniciar();
 }
 
 async function fazerLogin(event){
@@ -165,7 +202,7 @@ async function sairDaConta(){
 function atualizarControlesAcesso(){
   document.getElementById('user-nome').textContent = ME.nome;
   document.getElementById('user-perfil').textContent = nomesDosPerfis[ME.perfil];
-  document.getElementById('conta-identidade').textContent = `${ME.email} · ${nomesDosPerfis[ME.perfil]}`;
+  document.getElementById('conta-identidade').textContent = ME.email?ME.email+' · '+nomesDosPerfis[ME.perfil]:'Modo operador · Estação '+ME.uid.slice(0,6).toUpperCase();
   document.getElementById('conta-cor').value = ME.cor;
   document.getElementById('user-avatar').textContent = ME.nome[0].toUpperCase();
   document.getElementById('user-avatar').style.backgroundColor = ME.cor;

@@ -21,7 +21,15 @@
   <div class="login-card">
     <div class="login-logo">BLU<span>LIVRO</span></div>
     <div class="login-sub">Sistema de Conferência de Estoque</div>
-    <form id="form-login" class="form-login" onsubmit="fazerLogin(event)">
+    <div id="acesso-operador">
+      <p class="ajuda" id="operador-estado" role="status">Abrindo em modo operador…</p>
+      <div class="row-btn">
+        <button class="btn sec" type="button" id="btn-reabrir-operador" onclick="entrarComoOperador()" hidden>Tentar novamente</button>
+        <button class="btn sec" type="button" onclick="abrirModoAcesso(true)">Entrar como administrador ou supervisor</button>
+      </div>
+    </div>
+    <form id="form-login" class="form-login" onsubmit="fazerLogin(event)" hidden>
+      <h1>Acesso de gestão</h1>
       <label for="login-email">E-mail</label>
       <input id="login-email" type="email" autocomplete="username" required>
       <label for="login-senha">Senha</label>
@@ -30,6 +38,7 @@
       <p class="ajuda" id="login-erro" role="status">Conectando ao Firebase…</p>
       <button class="btn" id="btn-login" type="submit" disabled>Entrar</button>
       <button class="btn sec" type="button" id="btn-recuperar-senha" onclick="recuperarSenha()" disabled>Recuperar senha</button>
+      <button class="btn sec" type="button" onclick="abrirModoAcesso(false)">Voltar ao modo operador</button>
     </form>
   </div>
 </div>
@@ -111,7 +120,7 @@
         </button>
         <button type="button" class="tcl-modo tcl-modo-ia" id="tcl-modo-ia" aria-controls="tcl-similares" aria-pressed="false" onclick="alternarModoTcl('ia')">
           <span class="tcl-modo-icone" aria-hidden="true">✦</span>
-          <span><strong>Sugestões com IA</strong><small>Encontre livros parecidos em estoque</small></span>
+          <span><strong>Assistente de livros</strong><small>Tire dúvidas e encontre livros parecidos</small></span>
         </button>
       </div>
 
@@ -122,12 +131,16 @@
             <input type="search" id="tcl-busca" placeholder="Título, autor, ISBN ou código" autocomplete="off" oninput="programarBuscaTcl()" onkeydown="localizarBipeTcl(event)">
             <button type="button" class="btn" id="tcl-consultar-isbn" onclick="solicitarCodigoTcl(document.getElementById('tcl-busca'))" disabled>Consultar ISBN</button>
           </div>
+          <div class="tcl-correcao" id="tcl-correcao" hidden>
+            <p id="tcl-correcao-titulo" role="status"></p>
+            <div class="row-btn" id="tcl-correcao-opcoes"></div>
+          </div>
           <details class="tcl-filtros" id="tcl-filtros">
             <summary>Filtros do catálogo</summary>
             <div class="filtros-sessoes filtros-revisao tcl-filtros-campos">
               <label>Autor <input type="search" id="tcl-autor" oninput="programarBuscaTcl()"></label>
               <label>Editora <input type="search" id="tcl-editora" oninput="programarBuscaTcl()"></label>
-              <label>Sessão <select id="tcl-sessao" onchange="renderTcl()"><option value="">Todas as sessões</option></select></label>
+              <label>Seção <select id="tcl-sessao" onchange="renderTcl()"><option value="">Todas as seções</option></select></label>
               <label>Gênero <input type="search" id="tcl-genero" oninput="programarBuscaTcl()"></label>
               <label>Assunto <input type="search" id="tcl-assunto" oninput="programarBuscaTcl()"></label>
             </div>
@@ -147,11 +160,17 @@
         <div class="tcl-painel tcl-comandos">
           <div class="tcl-chat-cabecalho"><h2>Assistente de livros</h2>
             <button type="button" class="btn sec btn-sm" onclick="reiniciarConversaTcl()">Nova conversa</button></div>
+          <div class="tcl-exemplos" id="tcl-exemplos">
+            <p>Pergunte sobre um livro, a ordem de uma saga ou peça uma indicação.</p>
+            <button type="button" class="btn sec btn-sm" onclick="exemploDeConsultaTcl(this)">Qual é o primeiro livro de Harry Potter?</button>
+            <button type="button" class="btn sec btn-sm" onclick="exemploDeConsultaTcl(this)">Algo parecido com Duna, até R$ 60</button>
+          </div>
           <ol class="tcl-historico-ia" id="tcl-historico-ia" role="log" aria-label="Conversa com o assistente" hidden></ol>
+          <div class="tcl-livro-citado" id="tcl-livro-citado" hidden></div>
           <form onsubmit="buscarSimilaresTcl(event)">
-            <label for="tcl-similares-busca">O que o leitor procura?</label>
+            <label for="tcl-similares-busca">Sua pergunta ou pedido</label>
             <div class="tcl-similares-campo">
-              <input id="tcl-similares-busca" type="search" maxlength="320" autocomplete="off" placeholder="Ex.: parecido com Duna, até R$ 60" required>
+              <input id="tcl-similares-busca" type="search" maxlength="320" autocomplete="off" placeholder="Ex.: em que ordem leio Percy Jackson?" required>
               <button class="btn" id="tcl-similares-enviar" type="submit">Enviar</button>
             </div>
           </form>
@@ -169,7 +188,7 @@
           <h2>Alternativas em estoque</h2>
           <p id="tcl-ia-estado" class="tcl-ia-estado" role="status" hidden></p>
         </div>
-        <p class="ajuda" role="status" id="tcl-similares-status">Digite um título, ISBN ou tema para começar.</p>
+        <p class="ajuda" role="status" id="tcl-similares-status">Peça sugestões para ver livros em estoque nesta unidade.</p>
         <ul id="tcl-similares-resultados" class="tcl-similares-resultados" aria-label="Alternativas em estoque"></ul>
         </div>
         </div>
@@ -245,7 +264,7 @@
           </span>
         </div>
         <div class="row-btn conferencia-acoes-lista">
-          <button type="button" class="btn sec btn-sm" id="btn-sessoes-lista" aria-expanded="false" aria-controls="sessoes-painel" onclick="alternarPainelSessoes()">Sessões <small id="sessoes-info"></small></button>
+          <button type="button" class="btn sec btn-sm" id="btn-sessoes-lista" aria-expanded="false" aria-controls="sessoes-painel" onclick="alternarPainelSessoes()">Seções <small id="sessoes-info"></small></button>
           <button type="button" class="btn sec btn-sm" id="bipe-trocar" onclick="ir('conferencia')">Trocar lista</button>
         </div>
       </header>
@@ -254,16 +273,16 @@
         <button type="button" class="conferencia-modo" aria-pressed="false" data-modo="resumo" onclick="abrirModoConferencia('resumo')"><strong>Resumo</strong><small>Consultar contagens, divergências e relatórios</small></button>
       </div>
       <div id="sem-aba" class="empty" hidden>Selecione uma lista para continuar.</div>
-      <section class="card conferencia-sessoes" id="sessoes-painel" aria-label="Sessões da lista" hidden>
+      <section class="card conferencia-sessoes" id="sessoes-painel" aria-label="Seções da lista" hidden>
         <div class="painel-bipe-corpo">
           <div class="filtros-sessoes">
-            <input id="buscar-sessoes" aria-label="Buscar sessão" placeholder="Buscar sessão" type="search" oninput="renderSessoes()">
-            <select id="filtro-sessoes" aria-label="Filtrar sessões" onchange="renderSessoes()">
+            <input id="buscar-sessoes" aria-label="Buscar seção" placeholder="Buscar seção" type="search" oninput="renderSessoes()">
+            <select id="filtro-sessoes" aria-label="Filtrar seções" onchange="renderSessoes()">
               <option value="">Todas</option><option value="divergencia">Com divergência</option>
               <option value="com-bipes">Com bipes</option><option value="sem-bipes">Sem bipes</option>
             </select>
             <button type="button" class="btn sec btn-sm" data-permissao="supervisao" onclick="ir('importar')" hidden>Usar catálogo Dauer</button>
-            <button class="btn sec btn-sm" data-permissao="admin" onclick="abrirLimpezaSessoes()" hidden>Limpar sessões vazias</button>
+            <button class="btn sec btn-sm" data-permissao="admin" onclick="abrirLimpezaSessoes()" hidden>Limpar seções vazias</button>
             <button type="button" class="btn sec btn-sm" data-permissao="admin" onclick="administrarLista(ME.listaAtiva)" hidden>Editar lista</button>
             <button type="button" class="btn sec btn-sm" data-permissao="admin" onclick="excluirAba(ME.listaAtiva)" hidden>Excluir lista</button>
           </div>
@@ -358,7 +377,7 @@
             <span id="cnt-bipe" style="font-size:12px;color:var(--muted)"></span>
           </div>
           <div class="tbl-wrap">
-            <table><thead><tr><th>#</th><th>CÓDIGO</th><th>TÍTULO</th><th>SESSÃO</th><th>OPERADOR</th><th>HORA</th><th>STATUS</th><th>DETALHE</th><th></th></tr></thead>
+            <table><thead><tr><th>#</th><th>CÓDIGO</th><th>TÍTULO</th><th>SEÇÃO</th><th>OPERADOR</th><th>HORA</th><th>STATUS</th><th>DETALHE</th><th></th></tr></thead>
             <tbody id="tb-bipe"></tbody></table>
           </div>
           <button class="btn sec btn-sm" id="btn-mais-bipes" hidden onclick="mostrarMaisBipes()">Mostrar mais bipes</button>
@@ -380,12 +399,12 @@
           <option value="">Todos os status</option>
           <option>OK</option><option>FALTANDO</option><option>EXCEDIDO</option><option>NÃO ENCONTRADO</option><option>PENDENTE</option><option>ALERTA</option>
         </select>
-        <select id="f-secao" aria-label="Filtrar por sessão" onchange="renderResumo()"><option value="">Todas as sessões</option></select>
+        <select id="f-secao" aria-label="Filtrar por seção" onchange="renderResumo()"><option value="">Todas as seções</option></select>
         <button class="btn btn-sm" onclick="exportarXLSX(false,this)">↓ Excel</button>
         <button class="btn btn-sm sec" onclick="exportarPDF(false,this)">↓ PDF</button>
       </div>
       <div class="tbl-wrap">
-        <table role="table" aria-label="Contagem por produto"><thead role="rowgroup"><tr role="row"><th role="columnheader">Código</th><th role="columnheader">Título</th><th role="columnheader">Sessão</th><th role="columnheader" style="text-align:center">Esperado</th><th role="columnheader" style="text-align:center">Bipado</th><th role="columnheader" style="text-align:center">Diferença</th><th role="columnheader">Status</th></tr></thead>
+        <table role="table" aria-label="Contagem por produto"><thead role="rowgroup"><tr role="row"><th role="columnheader">Código</th><th role="columnheader">Título</th><th role="columnheader">Seção</th><th role="columnheader" style="text-align:center">Esperado</th><th role="columnheader" style="text-align:center">Bipado</th><th role="columnheader" style="text-align:center">Diferença</th><th role="columnheader">Status</th></tr></thead>
         <tbody id="tb-resumo" role="rowgroup"></tbody></table>
       </div>
       <div class="paginacao" id="pag-resumo" hidden></div>
@@ -446,7 +465,7 @@
         <div class="drop-area" id="drop-area" onclick="document.getElementById('inp-arq').click()">
           <div style="font-size:32px;margin-bottom:8px">📂</div>
           <div style="font-weight:600;margin-bottom:4px">Clique ou arraste os arquivos aqui</div>
-          <div style="font-size:12px">.xls · .xlsx · .xlsm · .xml — as sessões vêm das localizações do relatório Dauer</div>
+          <div style="font-size:12px">.xls · .xlsx · .xlsm · .xml — as seções vêm das localizações do relatório Dauer</div>
         </div>
         <input type="file" id="inp-arq" multiple accept=".xls,.xlsx,.xlsm,.xml" style="display:none" onchange="importar(this.files);this.value=''">
         </details>
@@ -470,12 +489,12 @@
             <p id="status-rascunho" class="ajuda" role="status"></p>
             <p id="previa-totais" role="status"></p>
             <div class="filtros-sessoes previa-acoes">
-              <input id="buscar-previa" aria-label="Buscar sessão na prévia" placeholder="Buscar sessão" type="search" oninput="renderPreviaImportacao()">
+              <input id="buscar-previa" aria-label="Buscar seção na prévia" placeholder="Buscar seção" type="search" oninput="renderPreviaImportacao()">
               <button type="button" class="btn sec btn-sm" onclick="marcarTodasImportacao(true)">Marcar todas</button>
               <button type="button" class="btn sec btn-sm" onclick="marcarTodasImportacao(false)">Desmarcar todas</button>
             </div>
             <div class="tbl-wrap previa-tabela">
-              <table><thead><tr><th>Incluir</th><th>Sessão</th><th>Produtos</th><th>Exemplares</th><th>Ação</th><th>Divergência</th></tr></thead>
+              <table><thead><tr><th>Incluir</th><th>Seção</th><th>Produtos</th><th>Exemplares</th><th>Ação</th><th>Divergência</th></tr></thead>
                 <tbody id="previa-sessoes"></tbody>
               </table>
             </div>
@@ -519,12 +538,13 @@
         </form>
       </section>
       <section class="card configuracoes" aria-labelledby="config-conta">
-        <h2 id="config-conta">Minha conta</h2>
+        <h2 id="config-conta">Acesso</h2>
         <p id="conta-identidade" class="ajuda"></p>
         <label class="conta-cor" for="conta-cor">Cor do avatar <input id="conta-cor" type="color" onchange="alterarCorDeAvatar(this.value)"></label>
         <div class="row-btn">
           <button class="btn sec" type="button" id="nav-usuarios" data-permissao="admin" onclick="ir('usuarios')" hidden>Gerenciar acessos</button>
-          <button class="btn sec" type="button" onclick="sairDaConta()">Sair</button>
+          <button class="btn sec" type="button" id="conta-gestao" onclick="abrirModoAcesso(true)" hidden>Entrar como administrador ou supervisor</button>
+          <button class="btn sec" type="button" id="conta-sair" onclick="sairDaConta()" hidden>Sair da gestão</button>
         </div>
       </section>
     </div>
@@ -560,12 +580,12 @@
             <option value="abertas">Em aberto</option><option value="pendente">Pendentes</option>
             <option value="recontagem">Em recontagem</option><option value="resolvida">Resolvidas</option><option value="">Todas</option>
           </select></label>
-          <label>Livro ou sessão <input type="search" id="revisao-busca" oninput="renderDivergencias()" placeholder="Título, ISBN ou sessão"></label>
+          <label>Livro ou seção <input type="search" id="revisao-busca" oninput="renderDivergencias()" placeholder="Título, ISBN ou seção"></label>
         </div>
         <button type="button" class="btn sec btn-sm" onclick="atualizarDetalhesDaTela()">Atualizar divergências</button>
         <p class="ajuda" id="revisao-contagem" role="status"></p>
         <div class="tbl-wrap tabela-revisao">
-          <table><thead><tr><th>Livro</th><th>Sessão</th><th>Esperado</th><th>Bipado</th><th>Divergência</th><th>Revisão</th><th>Ação</th></tr></thead>
+          <table><thead><tr><th>Livro</th><th>Seção</th><th>Esperado</th><th>Bipado</th><th>Divergência</th><th>Revisão</th><th>Ação</th></tr></thead>
           <tbody id="tb-divergencias"></tbody></table>
         </div>
         <div class="paginacao" id="pag-divergencias" hidden></div>
@@ -575,7 +595,7 @@
     <div id="tela-conferencias" class="tela">
       <button class="btn sec voltar-config" type="button" onclick="ir('config')">Voltar para Configurações</button>
       <div class="tbl-wrap">
-        <table><thead><tr><th>CONFERÊNCIA</th><th>FINALIZADA EM</th><th>OPERADOR</th><th>SESSÕES BIPADAS</th><th>BIPES</th><th>EXPORTAR</th></tr></thead>
+        <table><thead><tr><th>CONFERÊNCIA</th><th>FINALIZADA EM</th><th>OPERADOR</th><th>SEÇÕES BIPADAS</th><th>BIPES</th><th>EXPORTAR</th></tr></thead>
         <tbody id="tb-conferencias"></tbody></table>
       </div>
     </div>
@@ -606,11 +626,11 @@
             <ol>
               <li>
                 <h3>Crie ou escolha uma lista</h3>
-                <p>Entre com seu e-mail e senha. Abra <strong>Conferência</strong> para consultar a visão geral e escolher a lista. Supervisores e administradores podem usar <strong>Nova lista</strong> para iniciar uma conferência.</p>
+                <p>O aplicativo abre em modo operador. Administradores e supervisores entram com e-mail e senha em <strong>Configurações → Acesso</strong>. Abra <strong>Conferência</strong> para consultar a visão geral e escolher a lista. Supervisores e administradores podem usar <strong>Nova lista</strong> para iniciar uma conferência.</p>
               </li>
               <li>
                 <h3>Importe o relatório do Dauer</h3>
-                <p>O administrador publica o arquivo por unidade em <strong>Configurações → Fonte de dados</strong>. Na lista, abra <strong>Sessões → Usar catálogo Dauer</strong>, escolha a unidade e confira a prévia antes de confirmar a importação. TCL e Furos consultam o mesmo catálogo.</p>
+                <p>O administrador publica o arquivo por unidade em <strong>Configurações → Fonte de dados</strong>. Na lista, abra <strong>Seções → Usar catálogo Dauer</strong>, escolha a unidade e confira a prévia antes de confirmar a importação. TCL e Furos consultam o mesmo catálogo.</p>
               </li>
               <li>
                 <h3>Registre os exemplares</h3>
@@ -713,7 +733,7 @@
 <dialog id="modal-vinculo-isbn" class="modal modal-ferramenta" aria-labelledby="titulo-vinculo-isbn">
   <form onsubmit="confirmarVinculoIsbns(event)">
     <div class="modal-header"><h3 id="titulo-vinculo-isbn">Vincular a produto da lista</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>
-    <div class="modal-body"><div class="form-group"><label for="vinculo-codigo">ISBN ou código do produto</label><input id="vinculo-codigo" required type="search" oninput="buscarAlvosTriagem()"></div><label for="vinculo-alvo">Produto e sessão</label> <select id="vinculo-alvo" required></select><p class="ajuda" id="vinculo-isbn-estado" role="status"></p></div>
+    <div class="modal-body"><div class="form-group"><label for="vinculo-codigo">ISBN ou código do produto</label><input id="vinculo-codigo" required type="search" oninput="buscarAlvosTriagem()"></div><label for="vinculo-alvo">Produto e seção</label> <select id="vinculo-alvo" required></select><p class="ajuda" id="vinculo-isbn-estado" role="status"></p></div>
     <div class="modal-footer"><button class="btn" type="submit">Salvar vínculo</button></div>
   </form>
 </dialog>
@@ -826,10 +846,10 @@
       </div>
     </div>
     <div class="modal-body" id="fin-limpeza" hidden>
-      <div class="row-btn"><strong>Sessões sem bipes</strong>
+      <div class="row-btn"><strong>Seções sem bipes</strong>
         <button class="btn sec btn-sm" onclick="selecionarTodasLimpeza('fin-limpeza-lista')">Marcar todas</button>
       </div>
-      <p class="ajuda">Marque as sessões que deseja excluir ao finalizar.</p>
+      <p class="ajuda">Marque as seções que deseja excluir ao finalizar.</p>
       <div id="fin-limpeza-lista" class="lista-limpeza"></div>
     </div>
     <div class="modal-footer">
@@ -841,15 +861,15 @@
   </div>
 </div>
 
-<!-- MODAL LIMPEZA DE SESSÕES -->
+<!-- MODAL LIMPEZA DE SEÇÕES -->
 <div class="modal-bg" id="modal-limpeza" style="display:none">
   <div class="modal" style="width:600px">
     <div class="modal-header">
-      <h3>🧹 Limpar Sessões Sem Bipes</h3>
+      <h3>🧹 Limpar Seções Sem Bipes</h3>
       <button class="btn-x" onclick="fecharModal('modal-limpeza')">×</button>
     </div>
     <div class="modal-body">
-      <div style="font-size:13px;color:var(--muted);margin-bottom:16px;">As sessões abaixo não possuem nenhum bipe registrado. Selecione as que deseja excluir.</div>
+      <div style="font-size:13px;color:var(--muted);margin-bottom:16px;">As seções abaixo não possuem nenhum bipe registrado. Selecione as que deseja excluir.</div>
       <div id="limpeza-lista" class="lista-limpeza"></div>
     </div>
     <div class="modal-footer">
@@ -886,6 +906,7 @@
 <script defer src="/src/shared/isbn.js"></script>
 <script defer src="/src/features/tcl/ficha-tcl.js"></script>
 <script defer src="/src/features/tcl/tcl-filtros.js"></script>
+<script defer src="/src/features/tcl/busca-tcl.js"></script>
 <script defer src="/src/features/tcl/tcl-similares.js"></script>
 <script defer src="/src/features/catalogo/catalogo-dauer.js"></script>
 <script defer src="/src/features/divergencias/furos.js"></script>

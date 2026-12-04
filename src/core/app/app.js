@@ -6,8 +6,10 @@ firebase.initializeApp({
   messagingSenderId:"744904349409",
   appId:"1:744904349409:web:3d8c67e76e5795632b49a0"
 });
-const db = firebase.firestore();
-const auth = firebase.auth();
+const modoGestao = new URL(location.href).searchParams.get('acesso')==='gestao';
+const appAcesso = modoGestao?firebase.app():firebase.initializeApp(firebase.app().options,'operacao');
+const db = appAcesso.firestore();
+const auth = appAcesso.auth();
 
 
 const ME = {uid:null,nome:'',email:'',perfil:'',cor:'#9B1C1C',listaAtiva:null,sessaoAtiva:null};
@@ -179,7 +181,7 @@ function renderPresencaSessao(){
   const {listaId,sessaoId} = sessaoDePresenca();
   const pessoas = operadoresDaSessao(listaId,sessaoId);
   const aviso = document.getElementById('presenca-sessao');
-  const texto = pessoas.length?'Também nesta sessão: '+pessoas.join(', '):'';
+  const texto = pessoas.length?'Também nesta seção: '+pessoas.join(', '):'';
   if(aviso.textContent!==texto)aviso.textContent = texto;
   aviso.hidden = !texto;
 }
@@ -584,7 +586,7 @@ function abrirModoConferencia(modo){
   if(!ME.listaAtiva)return;
   if(modo==='resumo' && modoConferencia!=='resumo' && ME.sessaoAtiva){
     const filtro = document.getElementById('f-secao');
-    inserirSecoes(filtro,resumoAtual(ME.listaAtiva).rows,'Todas as sessões');
+    inserirSecoes(filtro,resumoAtual(ME.listaAtiva).rows,'Todas as seções');
     filtro.value = abasBipe[ME.listaAtiva]?.sessoes[ME.sessaoAtiva]?.nome||'';
   }
   ir('bipe',modo);
@@ -602,7 +604,7 @@ function selecionarSessao(id){
   renderPresencaSessao();
   if(modoConferencia==='resumo'){
     const filtro = document.getElementById('f-secao');
-    inserirSecoes(filtro,resumoAtual(ME.listaAtiva).rows,'Todas as sessões');
+    inserirSecoes(filtro,resumoAtual(ME.listaAtiva).rows,'Todas as seções');
     filtro.value = id?abasBipe[ME.listaAtiva]?.sessoes[id]?.nome||'':'';
     renderResumo();
   }
@@ -614,7 +616,7 @@ async function excluirAba(listaId){
   const lista = abasBipe[listaId];
   if(!lista || exclusoesDeLista.has(listaId))return;
   const pergunta = lista.excluindo?'Retomar a exclusão de “'+lista.nome+'”?':
-    'Excluir a lista “'+lista.nome+'”, suas sessões e seus bipes?';
+    'Excluir a lista “'+lista.nome+'”, suas seções e seus bipes?';
   if(!confirm(pergunta))return;
   exclusoesDeLista.set(listaId,'Excluindo…');
   agendarRender();
@@ -636,13 +638,13 @@ async function excluirAba(listaId){
 async function excluirSessao(listaId,sessaoId){
   if(!exigirPermissao('admin'))return;
   const sessao = abasBipe[listaId]?.sessoes[sessaoId];
-  if(!sessao || !confirm('Excluir a sessão “'+sessao.nome+'” e todas as suas bipagens?'))return;
+  if(!sessao || !confirm('Excluir a seção “'+sessao.nome+'” e todas as suas bipagens?'))return;
   try{
     if(await excluirSessaoNoBanco(listaId,sessaoId)){
-      registrarAuditoria('Sessão '+sessao.nome+' excluída');
-      toast('Sessão excluída.');
+      registrarAuditoria('Seção '+sessao.nome+' excluída');
+      toast('Seção excluída.');
     }
-  }catch(erro){toast('Falha ao excluir a sessão. '+mensagemErro(erro));}
+  }catch(erro){toast('Falha ao excluir a seção. '+mensagemErro(erro));}
 }
 
 function renderAbas(){
@@ -653,7 +655,7 @@ function renderAbas(){
     const total = getTotalBipesSessoes(id);
     const sessoes = lista.sessoesCarregadas?Object.values(lista.sessoes).filter(s=>!s.excluindo).length:
       (lista.versoes && lista.semBipesDiretosAntigos?Object.keys(lista.versoes).length:'—');
-    const contexto = exclusoesDeLista.get(id)||(lista.excluindo?'Exclusão pendente':sessoes+' sessões · '+(total??'—')+' bipes');
+    const contexto = exclusoesDeLista.get(id)||(lista.excluindo?'Exclusão pendente':sessoes+' seções · '+(total??'—')+' bipes');
     return `<article class="conferencia-cartao">
       <button class="nome-lista" type="button" onclick="selecionarLista(${arg(id)})" ${lista.excluindo?'disabled':''}>
         <strong>${esc(lista.nome)}</strong><small>${esc(contexto)}</small>
@@ -670,7 +672,7 @@ function renderSessoes(){
   const lista = abasBipe[ME.listaAtiva];
   if(!lista)return;
   const sessoes = Object.entries(lista.sessoes);
-  document.getElementById('sessoes-info').textContent = lista.sessoesCarregadas?sessoes.length+' sessões':'Carregando…';
+  document.getElementById('sessoes-info').textContent = lista.sessoesCarregadas?sessoes.length+' seções':'Carregando…';
   if(document.getElementById('sessoes-painel').hidden)return;
   const busca = textoDeBusca(document.getElementById('buscar-sessoes').value);
   const filtro = document.getElementById('filtro-sessoes').value;
@@ -711,9 +713,9 @@ function renderSessoes(){
         <span class="sc-label">${sessao.excluindo?'exclusão pendente':'bipes'}</span>
         ${pessoas.length?`<small class="sc-presenca">${esc(pessoas.join(', '))}</small>`:''}
       </button>
-      ${pode('admin')?`<button class="sc-x" onclick="excluirSessao(${arg(ME.listaAtiva)},${arg(id)})" aria-label="${sessao.excluindo?'Concluir exclusão':'Excluir sessão'} ${esc(sessao.nome)}">×</button>`: ''}
+      ${pode('admin')?`<button class="sc-x" onclick="excluirSessao(${arg(ME.listaAtiva)},${arg(id)})" aria-label="${sessao.excluindo?'Concluir exclusão':'Excluir seção'} ${esc(sessao.nome)}">×</button>`: ''}
     </div>`;
-  }).join('')||'<p class="ajuda">'+(aguardandoTotais?'Consultando o total de bipes por sessão…':!lista.sessoesCarregadas?'Carregando sessões…':sessoes.length?'Nenhuma sessão encontrada para este filtro.':'Importe as planilhas Dauer para adicionar sessões.')+'</p>';
+  }).join('')||'<p class="ajuda">'+(aguardandoTotais?'Consultando o total de bipes por seção…':!lista.sessoesCarregadas?'Carregando seções…':sessoes.length?'Nenhuma seção encontrada para este filtro.':'Importe as planilhas Dauer para adicionar seções.')+'</p>';
 }
 
 function catalogoPronto(lista){
@@ -755,7 +757,7 @@ function atualizarEstadoBipe(){
   const finalizar = document.getElementById('btn-finalizar');
   finalizar.disabled = !pode('supervisao') || !pronto || Boolean(finalizar.dataset.carregando);
   const erro = lista?.erroSessoes || Object.values(lista?.sessoes||{}).find(s=>s.erroCatalogo)?.erroCatalogo;
-  document.getElementById('status-bipe').textContent = !disponivel || pronto ? '' : erro||'Carregando sessões para a bipagem…';
+  document.getElementById('status-bipe').textContent = !disponivel || pronto ? '' : erro||'Carregando seções para a bipagem…';
   if(bipando && pronto && estavaBloqueado && telaAtual==='bipe' && !cameraBipe && !matchMedia('(pointer: coarse)').matches)campo.focus();
 }
 
@@ -767,7 +769,7 @@ function atualizarBadgeSessao(rota=previewRota||ultimaRota){
   const sessao = modoConferencia==='resumo'?
     Object.values(lista?.sessoes||{}).find(s=>s.nome===filtroResumo):
     lista?.sessoes[(rota && previewRota?.item?.sessaoId) || ME.sessaoAtiva || rota?.item?.sessaoId];
-  const nome = sessao?.nome || filtroResumo || (rota?.status==='ALERTA'?'ISBN em conflito':rota?.status?'Sem sessão identificada':'Todas as sessões');
+  const nome = sessao?.nome || filtroResumo || (rota?.status==='ALERTA'?'ISBN em conflito':rota?.status?'Sem seção identificada':'Todas as seções');
   badge.hidden = !lista || lista.excluindo || !nome;
   if(badge.hidden)return;
   document.getElementById('sb-sessao-nome').textContent = nome;
@@ -782,11 +784,11 @@ function atualizarBadgeSessao(rota=previewRota||ultimaRota){
 function resultadoDoBipe(rota,codigo,{status,quantidade}){
   if(status==='ALERTA' && !rota.item){
     const nomes = rota.sessoes.map(s=>s.secao+(s.listaId!==ME.listaAtiva?' ('+s.lista+')':'')).join(', ');
-    return ['alerta','ALERTA · '+codigo+' está cadastrado em mais de uma sessão: '+nomes+'. Bipe salvo sem sessão.'];
+    return ['alerta','ALERTA · '+codigo+' está cadastrado em mais de uma seção: '+nomes+'. Bipe salvo sem seção.'];
   }
   if(!rota.item){
     const outra = rota.sessoes.map(s=>s.lista+' / '+s.secao).join(', ');
-    return ['erro',codigo+(outra?' pertence a '+outra+'.':' não foi encontrado na lista.')+' Bipe salvo sem sessão.'];
+    return ['erro',codigo+(outra?' pertence a '+outra+'.':' não foi encontrado na lista.')+' Bipe salvo sem seção.'];
   }
   const prefixo = rota.item.titulo+' · '+rota.item.secao+' · '+quantidade+'/'+rota.item.qtd;
   if(status==='ALERTA')return ['alerta','ALERTA · ISBN repetido no arquivo: '+prefixo];
@@ -849,7 +851,7 @@ async function enviarBipePendente({id,listaId,codigo},lista,mapa){
       const el = document.getElementById('msg-bipe');
       const [classe,texto] = resultadoDoBipe(rota,codigo,registrado);
       const rotulos = {OK:'Exemplar registrado',PARCIAL:'Exemplar registrado',EXCEDIDO:'Quantidade excedida',
-        ALERTA:'Divergência na localização', 'NÃO ENCONTRADO':'ISBN sem sessão nesta lista'};
+        ALERTA:'Divergência na localização', 'NÃO ENCONTRADO':'ISBN sem seção nesta lista'};
       exibirResultadoBipe(el,classe,texto,rotulos[registrado.status]||'Exemplar registrado');
       ultimoBipeDesfazivel = {id,listaId,sessaoId:rota.item?.sessaoId||semSessaoId,ate:Date.now()+120000};
       renderDesfazerBipe();
@@ -932,7 +934,7 @@ function renderHistorico(listaId){
     const status = b.alerta?'ALERTA':b.resultado||(item?'Base':'NÃO ENCONTRADO');
     const hora = b.at?.toDate?.().toLocaleTimeString('pt-BR',{timeZone:fusoBlulivro})||'—';
     const param = [listaId,b.sessaoId,b.id].map(arg).join(',');
-    const sessao = lista.sessoes[b.sessaoId]?.nome || (b.resultado?'Sem sessão identificada':'Bipagens antigas');
+    const sessao = lista.sessoes[b.sessaoId]?.nome || (b.resultado?'Sem seção identificada':'Bipagens antigas');
     return `<tr><td>${i+1}</td><td><code>${esc(codigo)}</code></td><td>${esc(item?.titulo||'—')}</td>
       <td>${esc(sessao)}</td><td><span class="avatar-sm" style="background:${corSegura(b.cor)}">${esc(op[0])}</span>${esc(op)}</td><td>${hora}</td>
       <td>${badgeStatus(status)}</td><td><button class="btn sec btn-sm" onclick="abrirDetalhe(${param})">${b.statusManual?'📝 ':''}Detalhe</button></td>
@@ -1029,7 +1031,7 @@ async function abrirLimpezaSessoes(){
       (await doc.ref.collection('bipes').limit(1).get(servidor)).empty?[doc.id,doc.data()]:null))
       .filter(Boolean).sort(([,a],[,b])=>a.nome.localeCompare(b.nome,'pt-BR',{numeric:true}));
     if(ME.listaAtiva!==id)return;
-    if(!vazias.length){toast('Nenhuma sessão sem bipes nesta lista.');return;}
+    if(!vazias.length){toast('Nenhuma seção sem bipes nesta lista.');return;}
     listaDaLimpeza = id;
     checkboxesLimpeza('limpeza-lista',vazias);
     document.getElementById('modal-limpeza').style.display = 'flex';
@@ -1047,15 +1049,15 @@ function sessoesMarcadas(id){
 async function executarLimpeza(){
   if(!exigirPermissao('admin'))return;
   const selecionadas = sessoesMarcadas('limpeza-lista');
-  if(!selecionadas.length){toast('Marque as sessões que deseja excluir.');return;}
-  if(!confirm('Excluir as '+selecionadas.length+' sessões marcadas?'))return;
+  if(!selecionadas.length){toast('Marque as seções que deseja excluir.');return;}
+  if(!confirm('Excluir as '+selecionadas.length+' seções marcadas?'))return;
   const botao = document.getElementById('btn-executar-limpeza');
   botao.disabled = true;
   try{
     const n = await limparSessoesNoBanco(listaDaLimpeza,selecionadas);
     fecharModal('modal-limpeza');
-    registrarAuditoria('Sessões vazias excluídas: '+n);
-    toast(n+' sessão(ões) excluída(s).'+(n<selecionadas.length?' As demais já mudaram ou receberam bipes.':''));
+    registrarAuditoria('Seções vazias excluídas: '+n);
+    toast(n+' seção(ões) excluída(s).'+(n<selecionadas.length?' As demais já mudaram ou receberam bipes.':''));
   }catch(erro){toast('Falha na limpeza. '+mensagemErro(erro));}
   finally{botao.disabled=false;}
 }
@@ -1138,7 +1140,7 @@ function renderFim(lista,relatorio){
     <div class="fin-card fin-ok"><div class="fin-num">${totais.ok}</div><div class="fin-lab">Itens OK</div></div>
     <div class="fin-card fin-prob"><div class="fin-num">${totais.problemas}</div><div class="fin-lab">Com problema</div></div>
     <div class="fin-card fin-falta"><div class="fin-num">${totais.faltaUnidades}</div><div class="fin-lab">Exemplares faltando</div></div>
-    <div class="fin-card fin-tempo"><div class="fin-num">${totais.sessoesBipadas}/${totais.sessoes}</div><div class="fin-lab">Sessões com bipes</div></div>`;
+    <div class="fin-card fin-tempo"><div class="fin-num">${totais.sessoesBipadas}/${totais.sessoes}</div><div class="fin-lab">Seções com bipes</div></div>`;
   document.getElementById('fin-ranking').innerHTML = ranking.map((op,i)=>`
     <div class="ranking-row"><span class="ranking-pos">${i+1}°</span>
       <span class="avatar-sm" style="background:${op.cor}">${esc(op.nome[0])}</span><span>${esc(op.nome)}</span>
@@ -1215,10 +1217,10 @@ async function salvarConferencia(){
     conferenciaAberta = null;
     registrarAuditoria('Conferência '+lista.nome+' finalizada');
     ir('conferencias');
-    toast('Conferência salva.'+(remover.length?' '+removidas+' sessão(ões) excluída(s).':'')+
-      (removidas<remover.length?' Sessões com novos bipes foram preservadas.':mudou&&!removidas?' O relatório inclui as últimas bipagens.':''));
+    toast('Conferência salva.'+(remover.length?' '+removidas+' seção(ões) excluída(s).':'')+
+      (removidas<remover.length?' Seções com novos bipes foram preservadas.':mudou&&!removidas?' O relatório inclui as últimas bipagens.':''));
   }catch(erro){
-    toast((removidas?removidas+' sessão(ões) já excluída(s). ':'')+'Falha ao salvar. '+mensagemErro(erro));
+    toast((removidas?removidas+' seção(ões) já excluída(s). ':'')+'Falha ao salvar. '+mensagemErro(erro));
     try{
       const lista = await carregarConferencia(listaId);
       conferenciaAberta = {listaId,relatorio:montarRelatorioDaLista(listaId,lista)};
@@ -1321,8 +1323,8 @@ async function abrirDetalhe(listaId,sessaoId,bipeId){
   const item = produtos.find(p=>p.sessaoId===sessaoId)||produtos[0];
   document.getElementById('modal-detalhe-info').innerHTML=
     `<b>${esc(bipe.codigo)}</b> — ${esc(item?.titulo||'Não encontrado na base')}<br>
-     Sessão: ${esc(sessao?.nome||'—')} · Operador: ${esc(bipe.operador)} · Hora: ${bipe.at?.toDate?bipe.at.toDate().toLocaleTimeString('pt-BR',{timeZone:fusoBlulivro}):'—'}
-     ${bipe.alerta?'<br><span style="color:var(--alert-txt);font-weight:700">⚠ ALERTA: ISBN DUPLICADO ENTRE SESSÕES</span>':''}`;
+     Seção: ${esc(sessao?.nome||'—')} · Operador: ${esc(bipe.operador)} · Hora: ${bipe.at?.toDate?bipe.at.toDate().toLocaleTimeString('pt-BR',{timeZone:fusoBlulivro}):'—'}
+     ${bipe.alerta?'<br><span style="color:var(--alert-txt);font-weight:700">⚠ ALERTA: ISBN DUPLICADO ENTRE SEÇÕES</span>':''}`;
   document.getElementById('modal-comentario').value=bipe.comentario||'';
   modalStatusSel=bipe.statusManual||'';
   document.querySelectorAll('.status-pill').forEach(p=>{
@@ -1372,7 +1374,7 @@ async function salvarDetalhe(solicitar=false){
       listaAberta(pai);
       if(sessaoId!==semSessaoId){
         const sessao = await tx.get(docSessao(listaId,sessaoId));
-        if(!sessao.exists || sessao.get('excluindo'))throw new Error('A sessão está em exclusão.');
+        if(!sessao.exists || sessao.get('excluindo'))throw new Error('A seção está em exclusão.');
       }
       const bipe = await tx.get(ref);
       if(!bipe.exists)throw new Error('Este bipe foi removido.');
@@ -1594,7 +1596,7 @@ function renderResumo(){
   const primeiraExibicao = filtro.listaDosDetalhes!==ME.listaAtiva || !filtro.fonteSecoes?.length;
   filtro.listaDosDetalhes = ME.listaAtiva;
   renderTriagemIsbns(dados.rows);
-  inserirSecoes(filtro,dados.rows,'Todas as sessões');
+  inserirSecoes(filtro,dados.rows,'Todas as seções');
   if(primeiraExibicao && ME.sessaoAtiva)filtro.value = abasBipe[ME.listaAtiva].sessoes[ME.sessaoAtiva]?.nome||'';
   atualizarBadgeSessao();
   const rows = filtrarResumo(dados.rows);
@@ -1828,13 +1830,13 @@ async function importar(arquivos){
             (repetidos?' · ALERTA em '+repetidos+' ISBN(s) repetido(s) nas linhas':''));
         }
         if(semLocalizacao)mensagens.push('⚠ '+semLocalizacao+' linha(s) sem localização foram ignoradas.');
-        log.append(document.createTextNode(file.name+' · '+novas.length+' sessão(ões) para importar\n'+mensagens.join('\n')+'\n'));
+        log.append(document.createTextNode(file.name+' · '+novas.length+' seção(ões) para importar\n'+mensagens.join('\n')+'\n'));
       }catch(erro){
         if(leitura!==leituraImportacao)return;
         log.append(document.createTextNode('✕ '+file.name+' · '+mensagemErro(erro)+'\n'));
       }
     }
-    log.append(document.createTextNode('\n'+lidas.length+' sessão(ões) pronta(s) para importar.\n'));
+    log.append(document.createTextNode('\n'+lidas.length+' seção(ões) pronta(s) para importar.\n'));
     if(lidas.length){
       arquivosPendentes = lidas;
       idRascunho = crypto.randomUUID();
@@ -1852,8 +1854,8 @@ async function importar(arquivos){
     leitor.fechar();
     if(leitorDauerAtivo===leitor){
       leitorDauerAtivo = null;
-      mostrarAndamentoImportacao(lidas.length?'Prévia pronta':'Leitura sem novas sessões',
-        lidas.length?`${lidas.length} sessões disponíveis para revisar.`:'Confira os detalhes no registro da importação.');
+      mostrarAndamentoImportacao(lidas.length?'Prévia pronta':'Leitura sem novas seções',
+        lidas.length?`${lidas.length} seções disponíveis para revisar.`:'Confira os detalhes no registro da importação.');
       atualizarSelectImport();
       renderPreviaImportacao();
     }
@@ -1884,7 +1886,7 @@ async function confirmarImport(){
   if(!exigirPermissao('supervisao'))return;
   if(importando || !marcadasImportacao.size || leitorDauerAtivo)return;
   const listaId = document.getElementById('sel-lista-import').value;
-  if(!listaId){toast('Escolha a lista que vai receber as sessões.');return;}
+  if(!listaId){toast('Escolha a lista que vai receber as seções.');return;}
   if(rascunhoIniciado && destinoImportacao!==listaId){toast('O rascunho pertence a outra lista.');return;}
   const log = document.getElementById('log-import');
   log.style.display = 'block';
@@ -1892,7 +1894,7 @@ async function confirmarImport(){
   pausaImportacaoSolicitada = false;
   document.getElementById('status-rascunho').textContent = '';
   renderPreviaImportacao();
-  mostrarAndamentoImportacao('Validando sessões','Consultando a lista no Firebase.',{});
+  mostrarAndamentoImportacao('Validando seções','Consultando a lista no Firebase.',{});
   let falhas = 0;
   let gravadas = 0;
   let iguais = 0;
@@ -1904,9 +1906,9 @@ async function confirmarImport(){
     if(protegidas.length){
       const nomes = protegidas.slice(0,6).join(', ');
       const extra = protegidas.length>6?' e mais '+(protegidas.length-6):'';
-      if(!confirm('A importação muda a localização ou retira ISBNs de sessões com bipes: '+nomes+extra+
-        '. Os bipes existentes ficam na sessão em que foram registrados. Confirma a alteração?')){
-        mostrarAndamentoImportacao('Confirmação cancelada','Confira as sessões na prévia.');
+      if(!confirm('A importação muda a localização ou retira ISBNs de seções com bipes: '+nomes+extra+
+        '. Os bipes existentes ficam na seção em que foram registrados. Confirma a alteração?')){
+        mostrarAndamentoImportacao('Confirmação cancelada','Confira as seções na prévia.');
         return;
       }
     }
@@ -1920,7 +1922,7 @@ async function confirmarImport(){
     }
     for(const arq of ambiguas){
       falhas++;
-      log.append(document.createTextNode('✕ '+arq.secao+' · já existe mais de uma sessão com este nome.\n'));
+      log.append(document.createTextNode('✕ '+arq.secao+' · já existe mais de uma seção com este nome.\n'));
     }
     let revisao = lista.revisao||0;
     const totalLotes = Math.ceil(lote.length/sessoesPorLote);
@@ -1955,9 +1957,9 @@ async function confirmarImport(){
       if(pausaImportacaoSolicitada && loteAtual<totalLotes){pausou = true;break;}
     }
     controlarBotaoPausaImportacao(false);
-    const mensagem = gravadas+' sessão(ões) gravada(s), '+iguais+' já atualizada(s), '+falhas+' com falha.';
+    const mensagem = gravadas+' seção(ões) gravada(s), '+iguais+' já atualizada(s), '+falhas+' com falha.';
     log.append(document.createTextNode('\n'+mensagem+'\n'));
-    if(gravadas)registrarAuditoria('Importação Dauer: '+gravadas+' sessão(ões) em '+lista.nome);
+    if(gravadas)registrarAuditoria('Importação Dauer: '+gravadas+' seção(ões) em '+lista.nome);
     if(!arquivosPendentes.length)await limparRascunhoImportacao();
     if(pausou){
       mostrarAndamentoGravacao('Importação pausada',progresso,'Clique em Continuar importação para retomar.');

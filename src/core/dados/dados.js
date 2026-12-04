@@ -136,7 +136,7 @@ async function gravarPartesDaImportacao(lista,preparados,revisaoEsperada){
       const pai = await tx.get(lista);
       listaAberta(pai);
       if((pai.get('revisao')||0)!==revisaoEsperada){
-        throw new Error('A lista recebeu alterações durante a importação. Revise as sessões pendentes.');
+        throw new Error('A lista recebeu alterações durante a importação. Revise as seções pendentes.');
       }
       const ids = [...new Set(lote.map(parte=>parte.sessaoId))];
       tx.update(lista,{catalogosPendentes:firebase.firestore.FieldValue.arrayUnion(...ids)});
@@ -163,7 +163,7 @@ async function salvarCatalogosDaImportacao(listaId,lote,catalogosEmMemoria,revis
   const resultados = [];
   const preparados = [];
   const preparacao = await Promise.allSettled(lote.map(async ({arq,anterior})=>{
-    if(anterior?.get('excluindo'))throw new Error('A sessão está em exclusão.');
+    if(anterior?.get('excluindo'))throw new Error('A seção está em exclusão.');
     const versao = arq.versao || await assinatura(JSON.stringify(arq.itens));
     const sid = anterior?.id || 's_'+await assinatura(nomeNormalizado(arq.secao));
     const igual = anterior?.get('catalogo')===versao;
@@ -212,7 +212,7 @@ async function salvarCatalogosDaImportacao(listaId,lote,catalogosEmMemoria,revis
       listaAberta(pai);
       const revisao = pai.get('revisao')||0;
       if(revisao!==revisaoEsperada){
-        throw new Error('A lista recebeu alterações depois da prévia. Revise as sessões pendentes para continuar.');
+        throw new Error('A lista recebeu alterações depois da prévia. Revise as seções pendentes para continuar.');
       }
       const estados = await Promise.all(preparados.map(({anterior,ref})=>{
         if(anterior?.get('catalogo') && pai.get('versoes')?.[ref.id]===anterior.get('catalogo'))return anterior;
@@ -223,11 +223,11 @@ async function salvarCatalogosDaImportacao(listaId,lote,catalogosEmMemoria,revis
       const rsp = preparados.map(({arq,anterior,ref,versao,partes,inline},i)=>{
         const atual = estados[i];
         if(atual.get('excluindo') || (anterior && !atual.exists)){
-          return {arq,erro:new Error('A sessão mudou durante a importação. Selecione os arquivos novamente.')};
+          return {arq,erro:new Error('A seção mudou durante a importação. Selecione os arquivos novamente.')};
         }
         if(atual.get('catalogo')===versao)return {arq,alterou:false};
         if(atual.get('catalogo')!==anterior?.get('catalogo') || (!anterior && atual.exists)){
-          return {arq,erro:new Error('Outra operação alterou esta sessão. Recarregue os dados e tente novamente.')};
+          return {arq,erro:new Error('Outra operação alterou esta seção. Recarregue os dados e tente novamente.')};
         }
         const dados = {nome:arq.secao,arquivoOrigem:arq.nome,catalogo:versao,partes:partes.length,
           catalogoInline:inline?{versao,dados:inline}:null};
@@ -286,7 +286,7 @@ async function registrarBipeNoBanco(listaId,rota,codigo,revisaoCatalogo,eventoId
     let quantidade = null;
     if(sessao){
       const [estado,cnt] = await Promise.all([tx.get(sessao),tx.get(contador)]);
-      if(!estado.exists || estado.get('excluindo'))throw new Error('A sessão foi removida ou está em exclusão.');
+      if(!estado.exists || estado.get('excluindo'))throw new Error('A seção foi removida ou está em exclusão.');
       if(!cnt.exists && !estado.get('criadaNaFase2') && baseLegada?.revisao!==(pai.get('revisao')||0)){
         throw new Error('As bipagens mudaram durante a contagem. Registre este código novamente.');
       }
@@ -333,7 +333,7 @@ async function removerBipeNoBanco(listaId,sessaoId,bipeId,desfazer=false){
       contador = sessao.collection('contagens').doc(await assinatura(codigoNormalizado(bipe.get('codigo'))));
       const estado = await tx.get(sessao);
       cnt = await tx.get(contador);
-      if(!estado.exists || estado.get('excluindo'))throw new Error('A sessão está em exclusão.');
+      if(!estado.exists || estado.get('excluindo'))throw new Error('A seção está em exclusão.');
     }
     tx.delete(ref);
     if(cnt?.exists && cnt.get('quantidade')>0)tx.update(contador,{quantidade:cnt.get('quantidade')-1,ultimoBipeRemovidoId:bipeId});
@@ -450,7 +450,7 @@ async function carregarConferencia(listaId,{incluirAtividade=true,incluirRevisoe
     const [entradas,bipes,baseLegada] = await Promise.all([
       mapearEmLotes(snapSessoes.docs,6,async doc=>{
         const dados = doc.data();
-        if(dados.excluindo)throw new Error('Aguarde o término da exclusão da sessão e atualize.');
+        if(dados.excluindo)throw new Error('Aguarde o término da exclusão da seção e atualize.');
         const [bipes,itens] = await Promise.all([
           consulta?leituras.get(doc.id)||[]:lerBipes(doc.ref),
           dados.catalogo?itensDaSessao(listaId,doc.id,dados):[]
@@ -570,7 +570,7 @@ function identificarSessao(catalogos,listaId,codigo){
 function bipesDaLista(listaId,lista){
   const todos = (lista.bipes||[]).map(bipe=>({
     ...bipe,listaId,sessaoId:semSessaoId,
-    secao:bipe.resultado?'Sem sessão identificada':'Bipagens antigas'
+    secao:bipe.resultado?'Sem seção identificada':'Bipagens antigas'
   }));
   for(const [sessaoId,sessao] of Object.entries(lista.sessoes||{})){
     if(sessao.excluindo)continue;

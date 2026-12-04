@@ -21,8 +21,8 @@ function reservarConsulta(uid){
 
 const esquema = properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const cadeia = {type:'string'};
-const esquemaIntencao = esquema({titulo:cadeia,temas:{type:'array',items:cadeia},
-  excluir:{type:'array',items:cadeia}});
+const esquemaIntencao = esquema({tipo:{type:'string',enum:['recomendacao','pergunta']},
+  titulo:cadeia,resposta:cadeia,livroCitado:cadeia,temas:{type:'array',items:cadeia},excluir:{type:'array',items:cadeia}});
 const esquemaResposta = esquema({resposta:cadeia,sugestoes:{type:'array',items:esquema({indice:{type:'integer'},motivo:cadeia})}});
 
 async function consultarModelo(nome,instrucoes,input,schema){
@@ -67,9 +67,11 @@ module.exports = async function(req,res){
     if(!reservarConsulta(token.uid))return res.status(429).json({erro:'Limite temporário de consultas.'});
     try{
       const plano = await consultarModelo('intencao_literaria',
-        'Você prepara buscas para uma livraria brasileira. Combine o histórico com o último pedido, priorizando as novas restrições. Extraia em titulo apenas um livro de referência explicitamente citado. Ao refinar, conserve a referência anterior. Gere termos curtos em português para reencontrar temas, gêneros, tom e público no catálogo, incluindo sinônimos precisos. Coloque em excluir somente termos explicitamente rejeitados pelo leitor. Nunca suponha um título nem inclua preço nos termos.',
+        'Você atende em uma livraria brasileira. Responda em português e considere o histórico. Para perguntas factuais como ordem de leitura, primeiro ou próximo volume, autor e ano de publicação, use tipo pergunta e dê uma resposta direta e curta. Diferencie ordem de publicação e cronologia quando pertinente. Se a saga ou edição estiver ambígua, pergunte qual é. Se não souber com segurança, diga que não consegue confirmar. Em livroCitado retorne apenas o título de um volume específico que você identificou com segurança, ou texto vazio. Não invente títulos, fontes, preços nem estoque. Para pedidos de recomendações, use tipo recomendacao e resposta e livroCitado vazios. Em titulo coloque apenas o livro de referência explicitamente citado, corrigindo apenas erros de grafia evidentes. Em refinamentos, conserve a referência anterior. Nos temas, use termos curtos para reencontrar gêneros, tom e público no catálogo. Em excluir, coloque somente itens explicitamente rejeitados. Não inclua preço nos termos.',
         conversa,esquemaIntencao);
-      return res.status(200).json({origem:'ia',titulo:texto(plano.titulo,100),temas:termosSeguros(plano.temas),excluir:termosSeguros(plano.excluir)});
+      return res.status(200).json({origem:'ia',tipo:plano.tipo==='pergunta'?'pergunta':'recomendacao',
+        resposta:texto(plano.resposta,650),livroCitado:texto(plano.livroCitado,180),
+        titulo:texto(plano.titulo,100),temas:termosSeguros(plano.temas),excluir:termosSeguros(plano.excluir)});
     }catch{return res.status(503).json({erro:'Interpretação indisponível.'});}
   }
   if(!Array.isArray(candidatos) || !candidatos.length || candidatos.length>limiteCandidatos){

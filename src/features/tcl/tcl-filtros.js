@@ -5,6 +5,7 @@ const camposFiltroTcl = ['autor','editora','sessao','genero','assunto'];
 function recuperarBibliografiaTcl(){
   recuperacaoBibliografia ||= operarCacheTcl('readonly',store=>store.getAll(),'bibliografia').then(itens=>{
     for(const item of itens)if(!bibliografiaTcl.has(item.isbn))bibliografiaTcl.set(item.isbn,item);
+    if(indiceTcl){indiceTcl.grafias = null;indiceTcl.ultimaGrafia = null;}
     renderTcl();
   }).catch(()=>{});
   return recuperacaoBibliografia;
@@ -23,6 +24,10 @@ function guardarBibliografiaTcl(isbn,livro){
     if(typeof valor==='string' && valor)registro[campo] = valor.slice(0,campo==='sinopse'?1400:400);
   }
   gravarBibliografiaTcl(registro);
+  if(indiceTcl && registro.autor!==anterior.autor){
+    indiceTcl.grafias = null;
+    indiceTcl.ultimaGrafia = null;
+  }
 }
 
 function registrarConsultaBibliografiaTcl(isbn){
@@ -67,7 +72,7 @@ function inserirSessoesTcl(indice){
   const select = document.getElementById('tcl-sessao');
   const valor = select.value;
   const opcoes = [...new Set(indice.produtos.flatMap(sessoesDoProdutoTcl))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-  select.replaceChildren(new Option('Todas as sessões',''),...opcoes.map(s=>new Option(s,s)));
+  select.replaceChildren(new Option('Todas as seções',''),...opcoes.map(s=>new Option(s,s)));
   if(opcoes.includes(valor))select.value = valor;
 }
 

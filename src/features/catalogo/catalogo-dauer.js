@@ -489,7 +489,9 @@ function renderTcl(){
   const q = textoDeBusca(valor);
   const exato = indiceTcl.porCodigo.get(codigoNormalizado(valor))||indiceTcl.porCodigo.get(isbnCanonico(valor));
   const filtrados = filtrarProdutosTcl(indiceTcl,q);
-  const itensBase = !filtrados.length && exato?[exato]:filtrados;
+  const aproximacao = !filtrados.length && !exato?encontrarGrafiasTcl(indiceTcl,q):null;
+  const itensBase = exato?[exato]:aproximacao?.itens.length?aproximacao.itens:filtrados;
+  sugerirBuscaTcl(aproximacao?.sugestoes||[],Boolean(aproximacao?.itens.length));
   const filtros = filtrosAtuaisTcl();
   const itens = filtrarDetalhesTcl(itensBase,filtros);
   document.getElementById('tcl-status').textContent = itens.length?(itens.length===1?'1 produto encontrado.':itens.length.toLocaleString('pt-BR')+' produtos encontrados.'):'Nenhum produto encontrado.';
@@ -658,7 +660,7 @@ async function carregarPreviaDaBase(event){
   try{
     const {lidas,semSaldo,localIndefinido} = await lerSessoesDaBase(unidade);
     if(leitura!==leituraImportacao)return;
-    if(!lidas.length)throw new Error('O catálogo desta unidade não tem sessões com saldo utilizável.');
+    if(!lidas.length)throw new Error('O catálogo desta unidade não tem seções com saldo utilizável.');
     arquivosPendentes = lidas;
     idRascunho = crypto.randomUUID();
     rascunhoIniciado = false;
@@ -669,11 +671,11 @@ async function carregarPreviaDaBase(event){
     document.getElementById('buscar-previa').value = '';
     document.getElementById('status-rascunho').textContent = '';
     log.style.display = 'block';
-    log.textContent = unidade.nome+' · '+lidas.length+' sessão(ões)\n';
+    log.textContent = unidade.nome+' · '+lidas.length+' seção(ões)\n';
     if(semSaldo)log.append(document.createTextNode(semSaldo+' registro(s) com saldo ausente ou inválido foram deixados fora da lista.\n'));
     if(localIndefinido)log.append(document.createTextNode(localIndefinido+' produto(s) ficaram em “Localização a revisar” porque o saldo por seção não estava disponível.'));
     await registrarAndamentoImportacao({catalogo:{id:unidade.id,nome:unidade.nome,versao:unidade.versao,partes:unidade.partes}});
-    if(leitura===leituraImportacao)mostrarAndamentoImportacao('Prévia pronta','Revise o destino e selecione as sessões para aplicar à lista.');
+    if(leitura===leituraImportacao)mostrarAndamentoImportacao('Prévia pronta','Revise o destino e selecione as seções para aplicar à lista.');
   }catch(erro){
     if(leitura===leituraImportacao)mostrarAndamentoImportacao('Falha ao preparar catálogo',mensagemErro(erro));
   }finally{

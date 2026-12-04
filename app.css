@@ -755,3 +755,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .tcl-historico-ia p { margin-top:4px; white-space:pre-wrap; }
 .tcl-motivo-ia { color:var(--texto-suave); font-size:13px; line-height:1.4; }
 @media (max-width:900px) { .tcl-conversa-layout { grid-template-columns:1fr; } }
+
+.form-login h1{font-size:18px;margin:0 0 14px}
+#acesso-operador .row-btn{justify-content:center;margin-top:12px}
+.tcl-correcao,.tcl-exemplos{display:grid;gap:8px;margin:10px 0 14px;padding:12px;background:var(--bg3);border:1px solid var(--borda);border-radius:8px}
+.tcl-correcao p,.tcl-exemplos p{font-size:13px;color:var(--texto-suave)}
+.tcl-exemplos button,.tcl-livro-citado button{width:fit-content;max-width:100%;white-space:normal;text-align:left}
+.tcl-livro-citado{margin:0 0 12px}
+.tcl-historico-ia li{line-height:1.5;border:1px solid var(--borda)}

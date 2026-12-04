@@ -215,7 +215,7 @@ function marcarCodigoTriagem(codigo,marcado){
 function buscarAlvosTriagem(){
   const codigo = codigoNormalizado(document.getElementById('vinculo-codigo').value);
   const itens = catalogosAtuais().porLista.get(ME.listaAtiva)?.get(codigo)||[];
-  document.getElementById('vinculo-alvo').replaceChildren(new Option('Selecione o produto e a sessão',''),
+  document.getElementById('vinculo-alvo').replaceChildren(new Option('Selecione o produto e a seção',''),
     ...itens.map(i=>new Option(i.titulo+' · '+i.secao,JSON.stringify([i.codigo,i.sessaoId]))));
 }
 

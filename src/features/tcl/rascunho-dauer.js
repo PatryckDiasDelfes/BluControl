@@ -123,8 +123,8 @@ async function restaurarRascunhoImportacao(){
     if(rascunhoIniciado && progressoGravacaoImportacao){
       mostrarAndamentoGravacao('Importação pronta para continuar',progressoGravacaoImportacao);
     }else if(rascunhoIniciado){
-      mostrarAndamentoImportacao('Importação pronta para continuar',`${arquivosPendentes.length} sessões pendentes.`);
-    }else mostrarAndamentoImportacao('Prévia recuperada',`${arquivosPendentes.length} sessões disponíveis para revisar.`);
+      mostrarAndamentoImportacao('Importação pronta para continuar',`${arquivosPendentes.length} seções pendentes.`);
+    }else mostrarAndamentoImportacao('Prévia recuperada',`${arquivosPendentes.length} seções disponíveis para revisar.`);
     atualizarSelectImport();
     renderPreviaImportacao();
   }catch{
@@ -148,7 +148,7 @@ function limparRascunhoImportacao(){
 
 async function descartarRascunhoImportacao(){
   if(importando || !arquivosPendentes.length ||
-    !confirm('Descartar a prévia e as sessões pendentes neste navegador? As sessões gravadas continuam na lista.'))return;
+    !confirm('Descartar a prévia e as seções pendentes neste navegador? As seções gravadas continuam na lista.'))return;
   await limparRascunhoImportacao();
   mostrarAndamentoImportacao('');
   document.getElementById('log-import').style.display = 'none';
@@ -239,7 +239,7 @@ function renderPreviaImportacao(foco){
   const lista = abasBipe[sel.value];
   const {existentes,totais,porSessao,produtos,exemplares,alertas} = calcularPreviaImportacao(lista);
   document.getElementById('previa-totais').textContent = marcadasImportacao.size+' de '+arquivosPendentes.length+
-    ' sessões selecionadas · '+numeroImportacao.format(produtos)+' produtos · '+numeroImportacao.format(exemplares)+
+    ' seções selecionadas · '+numeroImportacao.format(produtos)+' produtos · '+numeroImportacao.format(exemplares)+
     ' exemplares · '+numeroImportacao.format(alertas)+' ISBNs com divergência';
   const busca = textoDeBusca(document.getElementById('buscar-previa').value);
   const body = document.getElementById('previa-sessoes');
@@ -254,7 +254,7 @@ function renderPreviaImportacao(foco){
       onchange="marcarSessaoImportacao(this.dataset.chave,this.checked)"></td>
       <td>${esc(arq.secao)}</td><td>${numeroImportacao.format(arq.itens.length)}</td>
       <td>${numeroImportacao.format(totais.get(chave))}</td><td>${acao}</td><td>${porSessao.get(chave)||'—'}</td></tr>`;
-  }).join('')||'<tr><td colspan="6">Nenhuma sessão encontrada.</td></tr>';
+  }).join('')||'<tr><td colspan="6">Nenhuma seção encontrada.</td></tr>';
   if(foco && !importando)Array.from(body.querySelectorAll('input')).find(el=>el.dataset.chave===foco)?.focus({preventScroll:true});
   const btn = document.getElementById('btn-import');
   btn.disabled = importando || !marcadasImportacao.size || !lista;
@@ -325,7 +325,7 @@ async function planejarImportacao(listaId){
   if(afetadas.size && !protegidas.length){
     const bipesDiretos = await listaRef(listaId).collection('bipes').get(servidor);
     if(bipesDiretos.docs.some(doc=>!doc.get('resultado') && codigosAlterados.has(codigoNormalizado(doc.get('codigo'))))){
-      protegidas.push('Bipagens antigas sem sessão');
+      protegidas.push('Bipagens antigas sem seção');
     }
   }
   return {lista,lote,ambiguas,protegidas};

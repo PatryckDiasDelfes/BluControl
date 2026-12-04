@@ -20,8 +20,8 @@ function informacoesDoRelatorio(relatorio){
   if(produtividade)info.push(['Tempo ativo dos operadores',formatarTempo(produtividade.ativo)],
     ['Tempo decorrido dos operadores',formatarTempo(produtividade.decorrido)],['Tempo inativo dos operadores',formatarTempo(produtividade.inativo)],
     ['Bipes por minuto ativo',produtividade.media.toLocaleString('pt-BR',{maximumFractionDigits:1})]);
-  if(t.sessoes)info.push(['Sessões bipadas',t.sessoesBipadas+' de '+t.sessoes]);
-  if(relatorio.sessoesRemovidas)info.push(['Sessões vazias excluídas',relatorio.sessoesRemovidas]);
+  if(t.sessoes)info.push(['Seções bipadas',t.sessoesBipadas+' de '+t.sessoes]);
+  if(relatorio.sessoesRemovidas)info.push(['Seções vazias excluídas',relatorio.sessoesRemovidas]);
   if(relatorio.finalizadaPor)info.push(['Finalizada por',relatorio.finalizadaPor]);
   if(t.revisao)info.push(['Revisão de divergências',textoDasRevisoes(t.revisao)]);
   if(relatorio.filtrado)info.push(['Linhas após os filtros',relatorio.rows.length]);

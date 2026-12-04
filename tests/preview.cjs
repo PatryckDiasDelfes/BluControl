@@ -11,6 +11,8 @@ const project = 'demo-blucontrol-qa';
 const isbn = '9788535914849';
 const title = 'Livro de teste BluControl';
 const unit = 'Unidade de teste';
+const titleSaga = 'Harry Potter e a Pedra Filosofal';
+const question = 'Qual é o primeiro livro de Harry Potter?';
 const password = 'BluControl-teste-2026';
 const dist = resolve(__dirname, '../dist');
 const remote = process.env.BLUC_PREVIEW_URL ? new URL(process.env.BLUC_PREVIEW_URL) : null;
@@ -50,6 +52,17 @@ async function login(browser, email) {
       assert.equal(url.searchParams.get('isbn'), isbn);
       return route.fulfill({ json: { isbn, titulo: title, sinopse: 'Sinopse do catálogo de teste.' } });
     }
+    if (url.pathname === '/api/similares') {
+      const data = route.request().postDataJSON();
+      if (data.acao === 'interpretar' && [question, 'E o segundo?'].includes(data.consulta)) {
+        const first = data.consulta === question;
+        if (!first) assert.ok(data.historico.some(linha => linha.includes(titleSaga)));
+        return route.fulfill({ json: {
+          origem: 'ia', tipo: 'pergunta', livroCitado: first ? titleSaga : 'Harry Potter e a Câmara Secreta',
+          resposta: first ? 'O primeiro é Harry Potter e a Pedra Filosofal.' : 'O segundo é Harry Potter e a Câmara Secreta.'
+        } });
+      }
+    }
     if (url.pathname.startsWith('/api/')) return route.abort();
     const headers = { ...route.request().headers() };
     if (bypass) headers['x-vercel-protection-bypass'] = bypass;
@@ -60,7 +73,7 @@ async function login(browser, email) {
       const emulated = url.pathname.endsWith('/app.js')
         ? source.replace(/firebase\.initializeApp\(\{[\s\S]*?\}\);/,
           'firebase.initializeApp({apiKey:"local",projectId:"' + project + '",authDomain:"localhost"});')
-          .replace('const auth = firebase.auth();', 'const auth = firebase.auth(); auth.useEmulator("' + auth +
+          .replace('const auth = appAcesso.auth();', 'const auth = appAcesso.auth(); auth.useEmulator("' + auth +
             '",{disableWarnings:true}); db.useEmulator("127.0.0.1",8797);')
         : source.replace('https://firestore.googleapis.com', firestore);
       if (source === emulated || (url.pathname.endsWith('/app.js') &&
@@ -76,29 +89,42 @@ async function login(browser, email) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(origin);
-  await page.locator('#login-email').fill(email);
-  await page.locator('#login-senha').fill(password);
-  await page.locator('#btn-login').click();
+  await page.goto(email ? origin + '/?acesso=gestao' : origin);
+  if (email) {
+    await page.locator('#login-email').fill(email);
+    await page.locator('#login-senha').fill(password);
+    await page.locator('#btn-login').click();
+  } else {
+    await expect(page.locator('#login-email')).toBeHidden();
+  }
   await expect(page.locator('#nav-bipe'), () => errors.join('\n')).toBeVisible({ timeout: 25000 });
+  if (!email) {
+    await expect(page.locator('#user-perfil')).toHaveText('Operador');
+    await expect(page.locator('#nav-importar')).toBeHidden();
+    const refused = await page.evaluate(async () => {
+      try { await db.doc('configuracao/sessao').set({dias:4}); return ''; }
+      catch(error) { return error.code; }
+    });
+    assert.equal(refused,'permission-denied');
+  }
   return { page, context };
 }
 
 async function importCatalog(page) {
   await page.locator('#nav-config').click();
   await page.locator('#nav-fonte').click();
-  const buffer = Buffer.from(await page.evaluate(async ({ isbn, title }) => {
+  const buffer = Buffer.from(await page.evaluate(async ({ isbn, title, titleSaga }) => {
     await carregarBiblioteca('xlsx');
     const book = XLSX.utils.book_new();
     for (const [i, section] of ['Literatura', 'Infantil'].entries()) {
       const sheet = XLSX.utils.aoa_to_sheet([
-        ['ISBN', 'Produto', 'Preço de venda', 'Estoque', 'Localização'],
-        [i ? '9788535908855' : isbn, i ? 'Outro livro de teste' : title, 49.90, 3, section]
+        ['ISBN', 'Produto', 'Preço de venda', 'Estoque', 'Localização', 'Autor'],
+        [i ? '9788535908855' : isbn, i ? titleSaga : title, 49.90, 3, section, i ? 'J. K. Rowling' : 'Machado de Assis']
       ]);
       XLSX.utils.book_append_sheet(book, sheet, section);
     }
     return [...new Uint8Array(XLSX.write(book, { bookType: 'xlsx', type: 'array' }))];
-  }, { isbn, title }));
+  }, { isbn, title, titleSaga }));
   await page.locator('#catalogo-unidade').fill(unit);
   await page.locator('#catalogo-arquivo').setInputFiles({ name: 'dauer-teste.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
   await page.locator('#catalogo-prever').click();
@@ -119,7 +145,7 @@ async function importCatalog(page) {
   await page.locator('#btn-import').click();
   await expect.poll(() => page.evaluate(async id => (await listaRef(id).collection('sessoes').get({source:'server'})).size, list),
     { timeout: 30000 }).toBe(2);
-  console.log('Importação do catálogo e das duas sessões confirmada.');
+  console.log('Importação do catálogo e das duas seções confirmada.');
   return list;
 }
 
@@ -143,15 +169,17 @@ async function verifyStations(admin, worker, list) {
   await expect.poll(() => admin.evaluate(async id => {
     try { await verificarFilaFechamento(id); return ''; }
     catch (error) { return error.message; }
-  }, list)).toContain('Operador QA');
+  }, list)).toContain('Operador');
   const rejected = await admin.evaluate(async id => {
     try { await listaRef(id).update({ finalizadaEm: timestamp() }); return ''; }
     catch (error) { return error.code; }
   }, list);
   assert.equal(rejected, 'permission-denied');
   await worker.context.setOffline(false);
+  const stationUid = await worker.page.evaluate(() => ME.uid);
   await worker.page.goto(origin);
   await expect(worker.page.locator('#nav-bipe')).toBeVisible();
+  assert.equal(await worker.page.evaluate(() => ME.uid),stationUid);
   await worker.page.locator('#nav-bipe').click();
   await expect.poll(() => worker.page.evaluate(id => Boolean(abasBipe[id]), list)).toBe(true);
   await worker.page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
@@ -179,6 +207,25 @@ async function verifyExportsAndTcl(page, list) {
   await expect(page.locator('#tcl-titulo-ficha')).toHaveText(title);
   await expect(page.locator('#tcl-modal')).toContainText('Sinopse do catálogo de teste.');
   await page.keyboard.press('Escape');
+  const search = page.locator('#tcl-busca');
+  await search.fill('Harri Poter');
+  await expect(page.locator('#tcl-resultados')).toContainText(titleSaga);
+  await search.fill('Mchado Assis');
+  await expect(page.locator('#tcl-resultados')).toContainText(title);
+  await search.fill('Harrri Poottr');
+  await expect(page.locator('#tcl-correcao')).toContainText('Você quis dizer?');
+  await page.locator('#tcl-correcao').getByRole('button', { name: titleSaga }).click();
+  await expect(page.locator('#tcl-resultados')).toContainText(titleSaga);
+
+  await page.locator('#tcl-modo-ia').click();
+  await page.locator('#tcl-exemplos').getByRole('button', { name: question }).click();
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-historico-ia')).toContainText('O primeiro é ' + titleSaga);
+  await expect(page.locator('#tcl-livro-citado')).toContainText(titleSaga);
+  await page.locator('#tcl-similares-busca').fill('E o segundo?');
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-historico-ia')).toContainText('O segundo é Harry Potter e a Câmara Secreta.');
+  console.log('Busca tolerante a erros e conversa sobre a ordem da saga confirmadas.');
   console.log('Exportações Excel e PDF e ficha do TCL confirmadas.');
 }
 
@@ -216,6 +263,21 @@ async function verifyFuros(page) {
   console.log('Acompanhamento e filtros de Furos confirmados.');
 }
 
+async function verifyRoleSwitch(page, adminEmail) {
+  const uid = await page.evaluate(() => ME.uid);
+  await page.locator('#nav-config').click();
+  await page.locator('#conta-gestao').click();
+  await page.locator('#login-email').fill(adminEmail);
+  await page.locator('#login-senha').fill(password);
+  await page.locator('#btn-login').click();
+  await expect(page.locator('#user-perfil')).toHaveText('Administrador');
+  await page.locator('#nav-config').click();
+  await page.locator('#conta-sair').click();
+  await expect(page.locator('#user-perfil')).toHaveText('Operador');
+  assert.equal(await page.evaluate(() => ME.uid),uid);
+  console.log('A troca para a gestão preserva o identificador da estação ao voltar ao modo operador.');
+}
+
 async function main() {
   const server = createServer(async (req, res) => {
     try {
@@ -232,17 +294,18 @@ async function main() {
   if (!remote) { server.listen(8796, '127.0.0.1'); await once(server, 'listening'); }
   let browser;
   try {
-    const [adminEmail, operatorEmail] = await Promise.all([fixture('administrador', 'Admin QA'), fixture('operador', 'Operador QA')]);
+    const adminEmail = await fixture('administrador', 'Admin QA');
     browser = await chromium.launch({
       executablePath: process.env.BLUC_CHROMIUM || undefined,
       args: ['--disable-features=LocalNetworkAccessChecks,LocalNetworkAccess,PrivateNetworkAccessSendPreflights']
     });
-    const [admin, worker] = await Promise.all([login(browser, adminEmail), login(browser, operatorEmail)]);
+    const [admin, worker] = await Promise.all([login(browser, adminEmail), login(browser)]);
     const list = await importCatalog(admin.page);
     await verifyStations(admin.page, worker, list);
     await verifyExportsAndTcl(admin.page, list);
     await finalizeList(admin.page, list);
     await verifyFuros(admin.page);
+    await verifyRoleSwitch(worker.page, adminEmail);
   } finally {
     await browser?.close();
     if (server.listening) await new Promise(resolve => server.close(resolve));
