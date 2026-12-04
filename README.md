@@ -47,13 +47,15 @@ BLUCONTROL/
 │
 ├── index.html
 ├── app.css
+├── firebase.json
 ├── LEIA-ME.md
 ├── MODERNIZACAO.md
 ├── vercel.json
 ├── firestore.indexes.json
 │
 ├── api/
-│   └── livro.js
+│   ├── livro.js
+│   └── similares.js
 │
 ├── public/
 │   ├── assets/
@@ -74,7 +76,6 @@ BLUCONTROL/
 │   │   │   └── dados.js
 │   │   │
 │   │   ├── firebase/
-│   │   │   ├── firebase.json
 │   │   │   └── firestore.rules
 │   │   │
 │   │   └── app/
@@ -113,9 +114,9 @@ BLUCONTROL/
 │   │   ├── recursos.js
 │   │   └── tema.js
 │   │
-│   └── vendor/
-│
-└── tests/
+│   └── server/
+├── scripts/
+└── vendor/
 ```
 
 ## 🔐 Segurança e controle de acesso

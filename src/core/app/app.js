@@ -1749,7 +1749,7 @@ function criarLeitorDauer(modo){
   };
   let worker;
   let recusar;
-  try{if(typeof Worker!=='undefined')worker = new Worker('/leitor-dauer.js');}
+  try{if(typeof Worker!=='undefined')worker = new Worker('/src/features/conferencia/leitor-dauer.js');}
   catch{ /* A leitura continua disponível sem Web Worker. */ }
   return {
     ler(arquivo,pendentes){

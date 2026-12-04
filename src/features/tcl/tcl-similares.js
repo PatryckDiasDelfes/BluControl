@@ -1,0 +1,192 @@
+const palavrasComunsTcl = new Set('a o as os um uma uns umas de do da dos das no na nos nas em e ou com que por para sobre livro livros titulo titulos nome nomes parecido parecidos semelhante semelhantes algo quero tem tenha the and of in'.split(' '));
+const buscasRelacionadasTcl = new Map();
+for(const grupo of [
+  ['magia','magico','bruxaria','bruxo','feitiço','fantasia'],
+  ['misterio','suspense','detetive','investigação','policial','thriller'],
+  ['terror','horror','sobrenatural','assombração'],
+  ['amor','romance','romantico','paixão'],
+  ['distopia','distopico','totalitarismo','autoritario'],
+  ['espacial','espaço','futurista','ficção científica'],
+  ['infantil','criança','juvenil','infantojuvenil']
+]){
+  const termos = grupo.flatMap(termosSimilaresTcl);
+  for(const termo of termos)buscasRelacionadasTcl.set(termo,termos);
+}
+
+function normalizarSimilaresTcl(valor){
+  return String(valor||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+}
+
+function termosSimilaresTcl(texto){
+  return normalizarSimilaresTcl(texto).split(' ').filter(t=>t.length>1 && !palavrasComunsTcl.has(t))
+    .map(t=>t.length>4 && t.endsWith('s')?t.slice(0,-1):t);
+}
+
+function sinaisSimilaresTcl(produto,meta){
+  return {
+    titulo:produto?.titulo||meta?.titulo||'',
+    autor:produto?.autor||meta?.autor||'',
+    assuntos:[produto?.genero,produto?.categoria,produto?.assunto,produto?.assuntos,meta?.genero,meta?.assunto].filter(Boolean).join(' · '),
+    sinopse:produto?.sinopse||meta?.sinopse||''
+  };
+}
+
+function ranquearSimilaresTcl(produtos,consulta,base,metadados){
+  const frase = normalizarSimilaresTcl(consulta);
+  const sinaisBase = base?.sinais||{};
+  const termosConsulta = new Set(termosSimilaresTcl(consulta));
+  const termosContexto = new Set(termosSimilaresTcl(sinaisBase.assuntos));
+  const termosSinopse = new Set(termosSimilaresTcl(sinaisBase.sinopse).slice(0,100));
+  const termosExpandidos = new Set([...termosConsulta,...termosContexto].flatMap(t=>buscasRelacionadasTcl.get(t)||[]));
+  const autorBase = normalizarSimilaresTcl(sinaisBase.autor);
+  const tituloBase = normalizarSimilaresTcl(sinaisBase.titulo);
+  const contar = (termos,campo)=>termos.reduce((total,t)=>total+Number(campo.has(t)),0);
+  const vistos = new Set();
+  const resultados = [];
+  for(const produto of produtos){
+    if(!(Number(produto.estoque)>0) || !produto.titulo || produto.codigo===base?.codigo)continue;
+    const titulo = normalizarSimilaresTcl(produto.titulo);
+    if(titulo===tituloBase)continue;
+    const sinais = sinaisSimilaresTcl(produto,metadados(produto));
+    const tituloTermos = termosSimilaresTcl(titulo);
+    const assuntos = termosSimilaresTcl(sinais.assuntos);
+    const sinopse = termosSimilaresTcl(sinais.sinopse).slice(0,100);
+    const coincidencias = [tituloTermos,assuntos,sinopse].map(t=>contar([...new Set(t)],termosConsulta));
+    const mesmaAutoria = autorBase && normalizarSimilaresTcl(sinais.autor)===autorBase;
+    const mesmaFrase = frase && titulo.includes(frase);
+    const contexto = contar([...new Set(assuntos)],termosContexto);
+    const temaExpandido = contar([...new Set([...tituloTermos,...assuntos,...sinopse])],termosExpandidos);
+    const sinopseEmComum = contar([...new Set(sinopse)],termosSinopse);
+    const pontos = (mesmaFrase?20:0)+coincidencias[0]*8+coincidencias[1]*3+coincidencias[2]*2
+      +(mesmaAutoria?7:0)+Math.min(contexto,5)*4+Math.min(temaExpandido,4)*2+Math.min(sinopseEmComum,8);
+    if(!pontos || (!mesmaFrase && !mesmaAutoria && !contexto && !temaExpandido && !coincidencias.some(Boolean) && sinopseEmComum<3))continue;
+    resultados.push({produto,sinais,pontos,motivo:mesmaFrase||coincidencias[0]?'Título relacionado':
+      mesmaAutoria?'Mesmo autor':contexto||coincidencias[1]?'Assunto relacionado':sinopseEmComum>=3||coincidencias[2]?'Sinopse relacionada':'Tema relacionado'});
+  }
+  return resultados.sort((a,b)=>b.pontos-a.pontos || a.produto.titulo.localeCompare(b.produto.titulo,'pt-BR'))
+    .filter(({produto})=>{
+      const chave = normalizarSimilaresTcl(produto.titulo)+'/'+normalizarSimilaresTcl(produto.autor);
+      if(vistos.has(chave))return false;
+      vistos.add(chave);
+      return true;
+    }).slice(0,24);
+}
+
+let consultaSimilaresTcl;
+
+function limparSimilaresTcl(){
+  consultaSimilaresTcl?.abort();
+  document.getElementById('tcl-similares-resultados').replaceChildren();
+  document.getElementById('tcl-similares-status').textContent = '';
+  document.getElementById('tcl-similares-enviar').disabled = false;
+}
+
+function mostrarSimilaresTcl(resultados){
+  const html = resultados.slice(0,8).map(({produto,motivo})=>
+    `<li><div><button class="btn sec btn-sm" type="button" onclick="mostrarProdutoTcl(${arg(produto.codigo)})">${esc(produto.titulo)}</button>
+      <small>${esc(motivo)}${produto.autor?' · '+esc(produto.autor):''}</small></div>
+      <span>${esc(produto.estoque)} em estoque · ${formatarPrecoTcl(produto.preco)}</span></li>`
+  ).join('');
+  document.getElementById('tcl-similares-resultados').innerHTML = html;
+}
+
+function sugerirAPartirDaFichaTcl(){
+  const ficha = fichaTclAtual;
+  if(!ficha)return;
+  const sinais = sinaisSimilaresTcl(ficha.produto,ficha.bibliografia);
+  if(!sinais.titulo)return;
+  document.getElementById('tcl-modal').close();
+  const painel = document.getElementById('tcl-similares');
+  painel.open = true;
+  const campo = document.getElementById('tcl-similares-busca');
+  campo.value = sinais.titulo;
+  campo.focus();
+  buscarSimilaresTcl(null,{codigo:ficha.produto?.codigo,sinais,isbn:ficha.isbnValidado});
+}
+
+async function referenciaExternaTcl(titulo,controle){
+  const usuario = auth.currentUser;
+  if(!usuario || usuario.uid!==ME.uid || titulo.length>100)return null;
+  try{
+    const token = await usuario.getIdToken();
+    if(auth.currentUser?.uid!==usuario.uid)return null;
+    const resposta = await fetch('/api/livro?'+new URLSearchParams({titulo}),{
+      headers:{Authorization:'Bearer '+token},cache:'no-store',
+      signal:AbortSignal.any([controle.signal,AbortSignal.timeout(7500)])
+    });
+    return resposta.ok?await resposta.json():null;
+  }catch{return null;}
+}
+
+async function buscarSimilaresTcl(event,referencia){
+  event?.preventDefault();
+  limparSimilaresTcl();
+  const campo = document.getElementById('tcl-similares-busca');
+  const consulta = campo.value.trim();
+  const estado = document.getElementById('tcl-similares-status');
+  if(consulta.length<2){estado.textContent = 'Informe um título ou um tema.';return;}
+  const indice = indiceTcl;
+  if(!indice){estado.textContent = 'Selecione uma unidade com catálogo carregado.';return;}
+  const controle = consultaSimilaresTcl = new AbortController();
+  const atual = ()=>!controle.signal.aborted && indiceTcl===indice && telaAtual==='tcl' && campo.value.trim()===consulta;
+  const botao = document.getElementById('tcl-similares-enviar');
+  botao.disabled = true;
+  estado.textContent = 'Buscando alternativas com estoque nesta unidade…';
+  try{
+    await recuperarBibliografiaTcl();
+    if(!atual())return;
+    const isbn = isbnCanonico(consulta);
+    const tituloBusca = normalizarSimilaresTcl(consulta);
+    const produto = indice.porCodigo.get(isbn) ||
+      indice.produtos.find(p=>normalizarSimilaresTcl(p.titulo)===tituloBusca);
+    if(!referencia && produto)referencia = {codigo:produto.codigo,isbn:isbnDoProdutoTcl(produto),
+      sinais:sinaisSimilaresTcl(produto,bibliografiaTcl.get(isbnDoProdutoTcl(produto)))};
+    if(!referencia && isbn)referencia = {isbn,sinais:{}};
+    if(referencia?.isbn && !referencia.sinais.sinopse){
+      const meta = await consultarLivroTcl(referencia.isbn).catch(()=>null);
+      if(!atual())return;
+      if(meta)referencia.sinais = sinaisSimilaresTcl(referencia.sinais,meta);
+    }
+    const ranquear = ()=>ranquearSimilaresTcl(indice.produtos,referencia?.sinais.titulo||consulta,referencia,
+      livro=>bibliografiaTcl.get(isbnDoProdutoTcl(livro)));
+    let locais = ranquear();
+    if(!referencia && !locais.length){
+      estado.textContent = 'Procurando o título nas fontes bibliográficas…';
+      const externo = await referenciaExternaTcl(consulta,controle);
+      if(!atual())return;
+      if(externo?.titulo){
+        referencia = {sinais:sinaisSimilaresTcl(null,externo)};
+        locais = ranquear();
+      }
+    }
+    mostrarSimilaresTcl(locais);
+    estado.textContent = locais.length?'Sugestões do catálogo da unidade.':'Nenhum livro relacionado com estoque. Tente incluir o gênero, o autor ou o tema.';
+    const usuario = auth.currentUser;
+    if(locais.length<2 || !usuario || usuario.uid!==ME.uid)return;
+    const token = await usuario.getIdToken();
+    if(!atual() || auth.currentUser?.uid!==usuario.uid)return;
+    const resposta = await fetch('/api/similares',{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},cache:'no-store',
+      signal:AbortSignal.any([controle.signal,AbortSignal.timeout(12000)]),
+      body:JSON.stringify({consulta,referencia:referencia?.sinais,candidatos:locais.map(({sinais})=>({
+        titulo:sinais.titulo.slice(0,160),autor:sinais.autor.slice(0,100),
+        assuntos:sinais.assuntos.slice(0,180),sinopse:sinais.sinopse.slice(0,380)
+      }))})
+    });
+    if(!resposta.ok || !atual())return;
+    const dados = await resposta.json();
+    if(!atual() || dados.origem!=='ia' || !Array.isArray(dados.indices))return;
+    const ordenados = dados.indices.filter(i=>Number.isInteger(i)).map(i=>locais[i]).filter(Boolean);
+    if(!ordenados.length)return;
+    mostrarSimilaresTcl(ordenados);
+    estado.textContent = 'Sugestões ordenadas com IA · itens com estoque na unidade.';
+  }catch{
+    if(atual() && !document.getElementById('tcl-similares-resultados').children.length){
+      estado.textContent = 'Não foi possível buscar alternativas. Tente novamente.';
+    }
+  }finally{
+    if(consultaSimilaresTcl===controle)botao.disabled = false;
+  }
+}
+
+if(typeof module!=='undefined')module.exports = {ranquearSimilaresTcl};

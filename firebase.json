@@ -1,0 +1,6 @@
+{
+  "firestore": {
+    "rules": "src/core/firebase/firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

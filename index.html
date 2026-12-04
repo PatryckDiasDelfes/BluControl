@@ -9,10 +9,10 @@
 <script defer src="/vendor/firebase-auth-compat.js"></script>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#1A0A0A">
-<script src="/tema.js"></script>
+<script src="/src/shared/tema.js"></script>
 <link rel="stylesheet" href="/app.css">
-<link rel="icon" href="/icon-192.png">
-<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/assets/icon/icon-192.png">
+<link rel="apple-touch-icon" href="/assets/icon/icon-192.png">
 </head>
 <body>
 
@@ -117,6 +117,18 @@
         <div class="tbl-wrap"><table><thead><tr><th>Produto</th><th>Preço de venda</th><th>Estoque</th><th>Localização</th><th>ISBN</th></tr></thead><tbody id="tcl-resultados"></tbody></table></div>
         <div id="pag-tcl" class="paginacao" hidden></div>
       </section>
+      <details class="card tcl-similares" id="tcl-similares">
+        <summary>Encontrar livros parecidos</summary>
+        <form class="tcl-similares-form" onsubmit="buscarSimilaresTcl(event)">
+          <label for="tcl-similares-busca">Título, ISBN ou tema</label>
+          <div class="tcl-similares-campo">
+            <input id="tcl-similares-busca" type="search" maxlength="160" autocomplete="off" placeholder="Ex.: romance com viagem no tempo" oninput="limparSimilaresTcl()" required>
+            <button class="btn" id="tcl-similares-enviar" type="submit">Buscar alternativas</button>
+          </div>
+        </form>
+        <p class="ajuda" role="status" id="tcl-similares-status"></p>
+        <ul id="tcl-similares-resultados" class="tcl-similares-resultados" aria-label="Alternativas em estoque"></ul>
+      </details>
     </div>
     <div id="tela-furos" class="tela">
       <section class="card">
@@ -613,7 +625,10 @@
       <h3 id="tcl-unidade-ficha-titulo">Dados da unidade</h3>
       <p id="tcl-disponibilidade-ficha" hidden></p>
       <dl id="tcl-dados-unidade" class="tcl-operacao"></dl>
-      <button type="button" class="btn sec btn-sm" id="tcl-outras" onclick="verOutrasUnidadesTcl()" hidden>Ver outras unidades</button>
+      <div class="row-btn">
+        <button type="button" class="btn sec btn-sm" id="tcl-botao-similares" onclick="sugerirAPartirDaFichaTcl()" hidden>Ver livros parecidos</button>
+        <button type="button" class="btn sec btn-sm" id="tcl-outras" onclick="verOutrasUnidadesTcl()" hidden>Ver outras unidades</button>
+      </div>
       <div id="tcl-outras-resultado" class="tcl-outras-resultado" role="status" hidden></div>
     </section>
     <section class="tcl-edicao-ficha" id="tcl-edicao-detalhes" aria-label="Detalhes bibliográficos" hidden>
@@ -787,22 +802,23 @@
     </div>
   </form>
 </div>
-<script defer src="/recursos.js"></script>
-<script defer src="/leitor-dauer.js"></script>
-<script defer src="/rascunho-dauer.js"></script>
-<script defer src="/dados.js"></script>
-<script defer src="/consultas-conferencia.js"></script>
-<script defer src="/continuidade.js"></script>
-<script defer src="/isbn.js"></script>
-<script defer src="/ficha-tcl.js"></script>
-<script defer src="/tcl-filtros.js"></script>
-<script defer src="/catalogo-dauer.js"></script>
-<script defer src="/furos.js"></script>
-<script defer src="/administrar-listas.js"></script>
-<script defer src="/revisao.js"></script>
-<script defer src="/acesso.js"></script>
-<script defer src="/relatorios.js"></script>
-<script defer src="/camera-bipe.js"></script>
-<script defer src="/app.js"></script>
+<script defer src="/src/shared/recursos.js"></script>
+<script defer src="/src/features/conferencia/leitor-dauer.js"></script>
+<script defer src="/src/features/tcl/rascunho-dauer.js"></script>
+<script defer src="/src/core/dados/dados.js"></script>
+<script defer src="/src/features/conferencia/consultas-conferencia.js"></script>
+<script defer src="/src/features/conferencia/continuidade.js"></script>
+<script defer src="/src/shared/isbn.js"></script>
+<script defer src="/src/features/tcl/ficha-tcl.js"></script>
+<script defer src="/src/features/tcl/tcl-filtros.js"></script>
+<script defer src="/src/features/tcl/tcl-similares.js"></script>
+<script defer src="/src/features/catalogo/catalogo-dauer.js"></script>
+<script defer src="/src/features/divergencias/furos.js"></script>
+<script defer src="/src/features/listas/administrar-listas.js"></script>
+<script defer src="/src/features/revisao/revisao.js"></script>
+<script defer src="/src/core/acesso/acesso.js"></script>
+<script defer src="/src/features/relatorios/relatorios.js"></script>
+<script defer src="/src/features/conferencia/camera-bipe.js"></script>
+<script defer src="/src/core/app/app.js"></script>
 </body>
 </html>

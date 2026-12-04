@@ -12,7 +12,7 @@ function recuperarBibliografiaTcl(){
 
 function guardarBibliografiaTcl(isbn,livro){
   const registro = {isbn,autor:livro?.autor||'',editora:livro?.editora||'',genero:livro?.genero||'',
-    assunto:livro?.assunto||'',at:Date.now()};
+    assunto:livro?.assunto||'',sinopse:livro?.sinopse?.slice(0,1400)||'',at:Date.now()};
   bibliografiaTcl.set(isbn,registro);
   operarCacheTcl('readwrite',store=>store.put(registro),'bibliografia').catch(()=>{});
 }

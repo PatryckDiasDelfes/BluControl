@@ -11,7 +11,7 @@ function consultarLivroTcl(isbn){
   item.pedido = usuario.getIdToken().then(token=>{
     if(auth.currentUser?.uid!==usuario.uid)throw new Error('A sessão de acesso mudou.');
     return fetch('/api/livro?isbn='+isbn+'&v=4',{
-      signal:AbortSignal.timeout(11000),headers:{Authorization:'Bearer '+token},cache:'no-store'
+      signal:AbortSignal.timeout(13000),headers:{Authorization:'Bearer '+token},cache:'no-store'
     });
   })
     .then(async resposta=>{
@@ -95,7 +95,9 @@ function textoOpcionalTcl(id,valor){
 function renderFichaTcl(ficha,externo=null){
   const {produto,isbn,unidade} = ficha;
   const dados = campo=>temDadoTcl(produto?.[campo])?produto[campo]:externo?.[campo];
-  document.getElementById('tcl-titulo-ficha').textContent = dados('titulo')||ficha.tituloEspera;
+  const titulo = dados('titulo');
+  document.getElementById('tcl-titulo-ficha').textContent = titulo||ficha.tituloEspera;
+  document.getElementById('tcl-botao-similares').hidden = !titulo || !indiceTcl;
   textoOpcionalTcl('tcl-isbn-ficha',isbn?'ISBN '+isbn:'');
   textoOpcionalTcl('tcl-autor-ficha',dados('autor'));
   textoOpcionalTcl('tcl-edicao-ficha',[dados('editora'),dados('ano')].filter(temDadoTcl).join(' · '));

@@ -17,9 +17,14 @@ Em **Furos**, informe o ISBN para preencher os dados de produto disponíveis no 
 
 O furo aparece na lista assim que o Firebase confirma a gravação. Use **Atualizar registros** para tentar a sincronização novamente. O filtro **Todos os status** inclui os registros arquivados.
 
-No **TCL**, escolha a unidade e pesquise por título, autor, ISBN ou código. Pressione **Enter** após ler um código para abrir a ficha. Você também pode digitar um ISBN e escolher **Consultar ISBN**. A ficha mostra preço de venda, saldo e localização do Dauer. A consulta bibliográfica usa Google Books, Open Library e BrasilAPI, com ISBNdb disponível mediante chave. Quando uma capa está ausente ou falha, a ficha tenta as alternativas por ISBN.
+No **TCL**, escolha a unidade e pesquise por título, autor, ISBN ou código. Pressione **Enter** após ler um código para abrir a ficha. Você também pode digitar um ISBN e escolher **Consultar ISBN**. A ficha mostra preço de venda, saldo e localização do Dauer. A consulta bibliográfica usa Google Books, Open Library e BrasilAPI, com ISBNdb disponível mediante chave. O Internet Archive complementa a ficha quando falta título, autoria, editora ou sinopse. Quando uma capa está ausente ou falha, a ficha tenta as alternativas por ISBN.
 
 Em **Filtros do catálogo**, combine autor, editora, sessão, gênero e assunto. Autor e editora podem vir do relatório ou da consulta bibliográfica. Gênero e assunto aparecem conforme os ISBNs são consultados. Use **Completar dados por ISBN** para consultar até 20 ISBNs por vez no recorte de busca e sessão. Na ficha, a sinopse aparece quando disponível e **Ver outras unidades** consulta preço, saldo e localização nas demais lojas.
+
+Abra **Encontrar livros parecidos** no TCL ou **Ver livros parecidos** na ficha. Pesquise pelo título, ISBN ou por um tema, como “romance com viagem no tempo”. Se o título não estiver no catálogo e a busca local não encontrar alternativas, o TCL tenta recuperar a referência no Google Books e na Open Library. As sugestões usam o estoque da unidade selecionada e consideram palavras do título, autor, assunto e as sinopses já consultadas. Para ampliar os dados de um recorte, use **Completar dados por ISBN**.
+
+Com `OPENAI_API_KEY` configurada no servidor, o TCL pode reordenar até 24 candidatos do catálogo em uma consulta. O servidor envia ao modelo o texto da busca e dados bibliográficos resumidos dos candidatos. Preço, estoque, dados da conta e informações privadas da operação ficam fora da consulta. Sem chave ou em caso de indisponibilidade, a busca oferece as sugestões locais. `BLULIVRO_OPENAI_MODEL` pode selecionar outro modelo compatível com saídas estruturadas. O padrão é `gpt-4.1-mini`.
+
 
 O relatório **Posição do Estoque por Localização** pode trazer **Preço Venda**. Nesse caso, publique o próprio relatório em **Configurações → Fonte de dados**. Se o relatório trouxer somente **Preço Custo** e **Valor Total**, publique um complemento com **ISBN** e **Preço de venda** na mesma unidade. A coluna **URL da capa** também pode complementar produtos existentes. Na prévia, confira a quantidade de produtos com preço de venda.
 
@@ -53,13 +58,13 @@ O fechamento mostra as quantidades por situação e pede confirmação se houver
 
 ## Publicação na Vercel
 
-Extraia o ZIP na raiz do projeto conectado à Vercel, com `index.html`, `vercel.json` e a pasta `api/` no mesmo nível. A Vercel serve o site e executa a função de consulta bibliográfica em `/api/livro`. `GOOGLE_BOOKS_API_KEY` e `ISBNDB_API_KEY` são variáveis opcionais do servidor na Vercel. `ISBNDB_API_KEY` habilita essa fonte para contas com acesso ao ISBNdb. A instalação como aplicativo depende de HTTPS e de um navegador com suporte a PWA. A gravação de bipes e conferências usa a conexão com o Firebase.
+Configure na Vercel a raiz do repositório, com `index.html`, `vercel.json` e a pasta `api/` no mesmo nível. O comando `node scripts/build.cjs` reúne os arquivos estáticos em `dist/`. A Vercel serve esse diretório e executa `/api/livro` e `/api/similares`. `GOOGLE_BOOKS_API_KEY` e `ISBNDB_API_KEY` são variáveis opcionais do servidor na Vercel. `ISBNDB_API_KEY` habilita essa fonte para contas com acesso ao ISBNdb. A instalação como aplicativo depende de HTTPS e de um navegador com suporte a PWA. A gravação de bipes e conferências usa a conexão com o Firebase.
 
-A configuração em `app.js` aponta para o Firebase da versão original. O login usa contas individuais por e-mail e senha. Os dados existentes de listas, sessões, bipes e conferências continuam nos mesmos caminhos.
+A configuração em `src/core/app/app.js` aponta para o Firebase da versão original. O login usa contas individuais por e-mail e senha. Os dados existentes de listas, sessões, bipes e conferências continuam nos mesmos caminhos.
 
-Antes de publicar esta versão na Vercel, aplique `firestore.rules` e `firestore.indexes.json` no Firebase. Dentro da pasta extraída, use `firebase deploy --only firestore:rules,firestore:indexes --project conferencia-blu`. Confira no Firebase Console se os índices de bipagem estão ativos. Em um banco compartilhado, mescle as regras e os índices existentes antes de publicar.
+Antes de publicar esta versão na Vercel, aplique `src/core/firebase/firestore.rules` e `firestore.indexes.json` no Firebase. Na raiz do repositório, use `firebase deploy --only firestore:rules,firestore:indexes --project conferencia-blu`. Confira no Firebase Console se os índices de bipagem estão ativos. Em um banco compartilhado, mescle as regras e os índices existentes antes de publicar.
 
-A API bibliográfica exige um perfil ativo e respeita o prazo de login configurado. Se usar outro projeto Firebase, atualize a configuração de `app.js` e defina `BLULIVRO_FIREBASE_PROJECT_ID` na Vercel.
+A API bibliográfica exige um perfil ativo e respeita o prazo de login configurado. Se usar outro projeto Firebase, atualize a configuração de `src/core/app/app.js` e defina `BLULIVRO_FIREBASE_PROJECT_ID` na Vercel.
 
 | Caminho | Dados gravados |
 | --- | --- |
@@ -85,7 +90,7 @@ Para sessões antigas, o sistema procura a seção correspondente na base anteri
 2. Em **Firestore Database**, crie o documento `perfis/{UID}`. Use `nome` e `email` do administrador como strings, com o e-mail em minúsculas. Use `perfil` com o valor `administrador` e `ativo` como o booleano `true`.
 3. Faça o mesmo para as contas que precisam de acesso no dia da migração. Os valores dos outros perfis são `supervisor` e `operador`. Depois da publicação, um administrador pode vincular e desativar perfis em **Configurações → Gerenciar acessos**. A criação da conta e a gestão da senha ficam no Firebase Authentication. Cada pessoa pode usar **Recuperar senha** na tela de login.
 4. Conclua as importações que ainda estiverem em rascunho na versão antiga. Esses rascunhos ficam vinculados ao usuário anônimo que os criou. Os lotes já gravados aparecem para as contas com acesso.
-5. Revise `firestore.rules` antes de publicar. Se houver outro aplicativo usando o mesmo banco, preserve as regras dele ao mesclar este arquivo. Publique as regras com a conta que administra o Firebase e publique o site na Vercel na mesma janela de atualização. Pelo CLI do Firebase, publique as regras e os índices com `firebase deploy --only firestore:rules,firestore:indexes --project conferencia-blu`.
+5. Revise `src/core/firebase/firestore.rules` antes de publicar. Se houver outro aplicativo usando o mesmo banco, preserve as regras dele ao mesclar este arquivo. Publique as regras com a conta que administra o Firebase e publique o site na Vercel na mesma janela de atualização. Pelo CLI do Firebase, publique as regras e os índices com `firebase deploy --only firestore:rules,firestore:indexes --project conferencia-blu`.
 6. Teste o acesso do primeiro administrador e de um operador. Depois da transição, desative o método **Anônimo** no Firebase Authentication, desde que o projeto seja exclusivo do Blulivro.
 
 ## Inventários grandes

@@ -1,4 +1,4 @@
-const {isbnCanonico} = require('../isbn.js');
+const {isbnCanonico} = require('../src/shared/isbn.js');
 
 function texto(valor,limite=400){
   return typeof valor==='string'?valor.replace(/<br\s*\/?\s*>|<\/p>/gi,'\n')
@@ -34,16 +34,23 @@ async function buscarJson(url,prazo,headers={}){
   return resposta.json();
 }
 
-async function googleBooks(isbn){
+async function volumesGoogle(consulta){
   const url = new URL('https://www.googleapis.com/books/v1/volumes');
-  url.searchParams.set('q','isbn:'+isbn);
+  url.searchParams.set('q',consulta);
   url.searchParams.set('maxResults','8');
   if(process.env.GOOGLE_BOOKS_API_KEY)url.searchParams.set('key',process.env.GOOGLE_BOOKS_API_KEY);
   const resposta = await buscarJson(url,2600);
-  const edicoes = (resposta.items||[]).map(item=>item.volumeInfo).filter(item=>
-    item?.title && item.industryIdentifiers?.some(id=>isbnCanonico(id.identifier)===isbn));
+  return (resposta.items||[]).map(item=>item.volumeInfo).filter(livro=>livro?.title);
+}
+
+async function googleBooks(isbn){
+  const edicoes = (await volumesGoogle('isbn:'+isbn)).filter(livro=>
+    livro.industryIdentifiers?.some(id=>isbnCanonico(id.identifier)===isbn));
   const livro = edicoes.find(item=>urlPublica(item.imageLinks?.thumbnail||item.imageLinks?.smallThumbnail))||edicoes[0];
-  if(!livro)return null;
+  return livro?dadosGoogleBooks(livro):null;
+}
+
+function dadosGoogleBooks(livro){
   return {
     titulo:texto(livro.title),autor:listaDeNomes(livro.authors),editora:texto(livro.publisher),
     ano:anoPublicacao(livro.publishedDate),paginas:livro.pageCount||null,genero:listaDeNomes(livro.categories),
@@ -89,57 +96,53 @@ async function openLibrary(isbn){
   };
 }
 
-const {createHash} = require('node:crypto');
-const projetoFirebase = process.env.BLULIVRO_FIREBASE_PROJECT_ID||'conferencia-blu';
-const dadosFirebase = 'projects/'+projetoFirebase+'/databases/(default)/documents';
-const validacoesAtivas = new Map();
+async function internetArchive(isbn){
+  const url = new URL('https://archive.org/advancedsearch.php');
+  url.searchParams.set('q',`mediatype:texts AND isbn:"${isbn}"`);
+  for(const campo of ['isbn','title','identifier','creator','publisher','date','subject','description']){
+    url.searchParams.append('fl[]',campo);
+  }
+  url.searchParams.set('rows','6');
+  url.searchParams.set('output','json');
+  const dados = await buscarJson(url,2000);
+  const livro = dados.response?.docs?.find(doc=>doc.title && [doc.isbn].flat().some(id=>isbnCanonico(id)===isbn));
+  if(!livro)return null;
+  const id = typeof livro.identifier==='string' && /^[a-zA-Z0-9_.-]+$/.test(livro.identifier)?livro.identifier:'';
+  const lista = valor=>(Array.isArray(valor)?valor:[valor]);
+  return {
+    titulo:texto(livro.title),autor:listaDeNomes(lista(livro.creator)),editora:listaDeNomes(lista(livro.publisher)),
+    ano:anoPublicacao(livro.date),assunto:listaDeNomes(lista(livro.subject)),genero:generoDeAssuntos(lista(livro.subject)),
+    sinopse:lista(livro.description).map(v=>texto(v,5000)).find(Boolean)||'',fonte:'Internet Archive',
+    link:id?'https://archive.org/details/'+encodeURIComponent(id):''
+  };
+}
+
+function normalizarTitulo(titulo){
+  return texto(titulo,160).normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+}
+
+async function buscarReferenciaPorTitulo(titulo){
+  const exato = normalizarTitulo(titulo);
+  const [google,biblioteca] = await Promise.allSettled([
+    volumesGoogle('intitle:"'+titulo.replace(/["\\]/g,' ')+'"'),
+    buscarJson('https://openlibrary.org/search.json?'+new URLSearchParams({
+      title:titulo,limit:'6',fields:'title,author_name,subject'
+    }),2600)
+  ]);
+  const livro = google.value?.find(l=>normalizarTitulo(l.title)===exato);
+  const assunto = biblioteca.value?.docs?.find(l=>normalizarTitulo(l.title)===exato);
+  if(livro){
+    const dados = dadosGoogleBooks(livro);
+    return {...dados,assunto:listaDeNomes(assunto?.subject)};
+  }
+  if(assunto)return {titulo:texto(assunto.title),autor:listaDeNomes(assunto.author_name),
+    assunto:listaDeNomes(assunto.subject),fonte:'Open Library'};
+  return null;
+}
+
+const {lerToken,autorizar} = require('../src/server/acesso.js');
 const fichasPorIsbn = new Map();
-
-function lerToken(authorization){
-  if(typeof authorization!=='string' || authorization.length>8192)return null;
-  const partes = /^Bearer ([\w-]+\.([\w-]+)\.[\w-]+)$/i.exec(authorization);
-  if(!partes)return null;
-  try{
-    const payload = JSON.parse(Buffer.from(partes[2],'base64url').toString('utf8'));
-    const agora = Math.floor(Date.now()/1000);
-    if(payload.aud!==projetoFirebase || payload.iss!=='https://securetoken.google.com/'+projetoFirebase ||
-      typeof payload.sub!=='string' || !/^[^/]{1,128}$/.test(payload.sub) ||
-      typeof payload.email!=='string' || !Number.isInteger(payload.exp) || payload.exp<=agora ||
-      !Number.isInteger(payload.auth_time) || payload.auth_time>agora)return null;
-    return {token:partes[1],uid:payload.sub,email:payload.email.toLowerCase(),inicio:payload.auth_time};
-  }catch{return null;}
-}
-
-async function verificarPerfil({token,uid,email,inicio}){
-  const perfil = dadosFirebase+'/perfis/'+uid;
-  const sessao = dadosFirebase+'/configuracao/sessao';
-  try{
-    // O Firestore valida a assinatura e aplica as regras aos dois documentos.
-    const resposta = await fetch('https://firestore.googleapis.com/v1/'+dadosFirebase+':batchGet',{
-      method:'POST',body:JSON.stringify({documents:[perfil,sessao]}),
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      signal:AbortSignal.timeout(4000),redirect:'error'
-    });
-    if([401,403].includes(resposta.status))return resposta.status;
-    if(!resposta.ok)return 503;
-    const documentos = await resposta.json();
-    const campos = documentos.find(d=>d.found?.name===perfil)?.found.fields;
-    const prazo = documentos.find(d=>d.found?.name===sessao)?.found.fields?.dias?.integerValue;
-    const dias = prazo==null?7:Number(prazo);
-    const ativo = campos?.ativo?.booleanValue===true && campos?.email?.stringValue===email &&
-      ['operador','supervisor','administrador'].includes(campos?.perfil?.stringValue);
-    return ativo && Number.isInteger(dias) && dias>=1 && dias<=30 && Date.now()-inicio*1000<dias*86400000?200:403;
-  }catch{return 503;}
-}
-
-function autorizar(token){
-  const chave = createHash('sha256').update(token.token).digest('hex');
-  if(validacoesAtivas.has(chave))return validacoesAtivas.get(chave);
-  if(validacoesAtivas.size>=256)return 503;
-  const pedido = verificarPerfil(token).finally(()=>validacoesAtivas.delete(chave));
-  validacoesAtivas.set(chave,pedido);
-  return pedido;
-}
 
 module.exports = async function(req,res){
   res.setHeader('Cache-Control','no-store');
@@ -151,7 +154,15 @@ module.exports = async function(req,res){
   if(!token)return res.status(401).json({erro:'Entre para consultar o catálogo.'});
   const status = await autorizar(token);
   if(status!==200)return res.status(status).json({erro:status===503?'Validação de acesso indisponível.':'Acesso à consulta indisponível. Use um perfil ativo.'});
-  const isbn = isbnCanonico(req.query.isbn);
+  if(req.query?.titulo!==undefined && req.query?.isbn===undefined){
+    const titulo = typeof req.query.titulo==='string'?req.query.titulo.trim():'';
+    if(titulo.length<2 || titulo.length>100 || !normalizarTitulo(titulo)){
+      return res.status(400).json({erro:'Título inválido'});
+    }
+    const ficha = await buscarReferenciaPorTitulo(titulo);
+    return ficha?res.status(200).json(ficha):res.status(404).json({erro:'Título sem ficha bibliográfica'});
+  }
+  const isbn = isbnCanonico(req.query?.isbn);
   if(!isbn)return res.status(400).json({erro:'ISBN inválido'});
   const salvo = fichasPorIsbn.get(isbn);
   if(salvo?.expira>Date.now())return res.status(salvo.status).json(salvo.body);
@@ -165,6 +176,12 @@ module.exports = async function(req,res){
   if(process.env.ISBNDB_API_KEY)fontes.push(isbnDb);
   const respostas = await Promise.allSettled(fontes.map(buscar=>buscar(isbn)));
   const livros = respostas.map(r=>r.value).filter(Boolean);
+  // Consulte a fonte de reserva se ainda faltar uma ficha ou algum dado essencial.
+  if(!livros.length || ['autor','editora','sinopse'].some(campo=>!livros.some(livro=>livro[campo]))){
+    const [reserva] = await Promise.allSettled([internetArchive(isbn)]);
+    respostas.push(reserva);
+    if(reserva.value)livros.push(reserva.value);
+  }
   if(livros.length){
     const capas = [...new Set(livros.map(livro=>livro.capa).filter(Boolean))];
     const ficha = {...livros[0]};
