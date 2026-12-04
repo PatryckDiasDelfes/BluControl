@@ -229,6 +229,44 @@ async function verifyExportsAndTcl(page, list) {
   console.log('Exportações Excel e PDF e ficha do TCL confirmadas.');
 }
 
+async function verifyCatalogDeletion(page) {
+  await page.locator('#nav-config').click();
+  await page.locator('#nav-fonte').click();
+  const history = page.locator('#historico-catalogo');
+  await history.getByRole('button', { name: 'Excluir versão' }).click();
+  const status = page.locator('#catalogo-historico-estado');
+  await expect(status).toContainText('Publique uma nova base para a mesma unidade');
+  const active = await page.evaluate(async () => (await repositorioDauer.unidades())[0]);
+  const denied = await page.evaluate(async ({id, versao}) => {
+    const ref = repositorioDauer.colecao().doc(id).collection('versoes').doc(versao);
+    try { await ref.update({excluindo:true}); return ''; }
+    catch (error) { return error.code; }
+  }, active);
+  assert.equal(denied,'permission-denied');
+
+  await history.getByRole('button', { name: 'Atualizar base' }).click();
+  await expect(page.locator('#catalogo-unidade')).toHaveValue(unit);
+  await page.evaluate(async active => {
+    const produtos = await repositorioDauer.produtos(active);
+    await repositorioDauer.publicar({id:active.id,nome:active.nome,anterior:active.versao,produtos,
+      resumo:{},arquivo:'dauer-novo.xlsx'});
+    await renderFonteDados();
+  }, active);
+
+  const old = history.getByRole('row').filter({ hasText: 'dauer-teste.xlsx' });
+  page.once('dialog', dialog => dialog.accept());
+  await old.getByRole('button', { name: 'Excluir versão' }).click();
+  await expect(status).toContainText('Versão anterior excluída');
+  await expect(old).toContainText('Excluída');
+  const remaining = await page.evaluate(async ({id, versao}) => {
+    const ref = repositorioDauer.colecao().doc(id).collection('versoes').doc(versao);
+    const [partes,indice] = await Promise.all([ref.collection('partes').get(servidor),ref.collection('indiceTcl').get(servidor)]);
+    return partes.size+indice.size;
+  }, active);
+  assert.equal(remaining,0);
+  console.log('Versão ativa protegida e versão anterior excluída após publicar a substituta.');
+}
+
 async function finalizeList(page, list) {
   await page.locator('#nav-bipe').click();
   await page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
@@ -301,6 +339,7 @@ async function main() {
     });
     const [admin, worker] = await Promise.all([login(browser, adminEmail), login(browser)]);
     const list = await importCatalog(admin.page);
+    await verifyCatalogDeletion(admin.page);
     await verifyStations(admin.page, worker, list);
     await verifyExportsAndTcl(admin.page, list);
     await finalizeList(admin.page, list);

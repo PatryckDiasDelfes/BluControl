@@ -70,9 +70,6 @@
     <div class="online-title"><span class="dot-green"></span> Online <span id="online-cnt">0</span></div>
     <div id="online-list"></div>
   </div>
-  <div class="sidebar-actions" data-permissao="admin" hidden>
-    <button onclick="if(confirm('Limpar a base antiga?'))limparBase()">✕ Limpar base antiga</button>
-  </div>
 </aside>
 
 <button type="button" class="sombra-menu-bipe" id="sombra-menu-bipe" aria-label="Fechar menu" onclick="fecharMenuBipe()" hidden></button>
@@ -227,7 +224,7 @@
         <div id="catalogo-amostra" hidden></div>
       </section>
       <section class="card configuracoes"><h2>Integração SQL</h2><p>Sem conexão configurada. O TCL usa as publicações do Dauer.</p></section>
-      <section class="card"><h2>Histórico de importações</h2><div class="tbl-wrap"><table><thead><tr><th>Unidade</th><th>Arquivo</th><th>Responsável</th><th>Data</th><th>Total</th><th>Versão</th></tr></thead><tbody id="historico-catalogo"></tbody></table></div></section>
+      <section class="card"><h2>Histórico de importações</h2><p id="catalogo-historico-estado" class="ajuda" role="status"></p><div class="tbl-wrap"><table><thead><tr><th>Unidade</th><th>Arquivo</th><th>Responsável</th><th>Data</th><th>Total</th><th>Versão</th></tr></thead><tbody id="historico-catalogo"></tbody></table></div></section>
     </div>
 
     <section id="tela-conferencia" class="tela conferencia-home">

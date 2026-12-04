@@ -82,12 +82,16 @@ function registrarAndamentoImportacao(planilha){
 async function restaurarRascunhoImportacao(){
   if(restaurouRascunho || !ME.uid)return;
   restaurouRascunho = true;
+  let origemDauer;
   try{
     const [planilha,andamento] = await lerRascunhoDauer(ME.uid);
     if(!planilha || !andamento || idRascunho || leitorDauerAtivo)return;
     const pendentes = new Set(andamento.pendentes);
     if(Array.isArray(planilha))arquivosPendentes = planilha.filter(arq=>pendentes.has(chaveSessaoImportacao(arq)));
     else if(planilha.catalogo){
+      origemDauer = planilha.catalogo;
+      const versao = await repositorioDauer.colecao().doc(origemDauer.id).collection('versoes').doc(origemDauer.versao).get(servidor);
+      if(versao.get('excluindo'))throw new Error('Versão excluída.');
       const {lidas} = await lerSessoesDaBase(planilha.catalogo,pendentes);
       if(idRascunho || leitorDauerAtivo)return;
       if(lidas.length!==pendentes.size)throw new Error('Catálogo incompleto.');
@@ -128,7 +132,7 @@ async function restaurarRascunhoImportacao(){
     atualizarSelectImport();
     renderPreviaImportacao();
   }catch{
-    mostrarAndamentoImportacao('Falha ao recuperar o rascunho','Selecione novamente as planilhas para importar.');
+    mostrarAndamentoImportacao('Falha ao recuperar o rascunho',origemDauer?'Selecione a base ativa da unidade para gerar uma nova prévia na lista.':'Selecione novamente as planilhas para importar.');
   }
 }
 

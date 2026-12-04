@@ -78,7 +78,6 @@ service cloud.firestore {
 
     match /base/{item} {
       allow read: if membro();
-      allow delete: if admin();
     }
     match /online/{uid} {
       allow read: if membro();
@@ -314,20 +313,39 @@ service cloud.firestore {
         request.resource.data.total > 0 && request.resource.data.get('partesIndice',0) is int &&
         request.resource.data.get('partesIndice',0) >= 0 && versaoNova(request.resource.data);
       match /versoes/{versao} {
+        function caminhoVersao() {
+          return /databases/$(database)/documents/catalogosDauer/$(unidade)/versoes/$(versao);
+        }
         function publicada() {
-          return exists(/databases/$(database)/documents/catalogosDauer/$(unidade)/versoes/$(versao));
+          return exists(caminhoVersao());
+        }
+        function substituida() {
+          let id = get(/databases/$(database)/documents/catalogosDauer/$(unidade)).data.versao;
+          return id is string && id != versao;
+        }
+        function podeApagarParte() {
+          return admin() && get(caminhoVersao()).data.excluindo == true && substituida();
         }
         allow read: if membro();
         allow create: if admin() && request.resource.data.uid == request.auth.uid &&
           request.resource.data.autor == perfilAtual().nome && request.resource.data.at == request.time &&
           request.resource.data.versao == versao &&
+          !request.resource.data.keys().hasAny(['excluindo','excluidaEm']) &&
+
           getAfter(/databases/$(database)/documents/catalogosDauer/$(unidade)).data.versao == versao;
+        allow update: if admin() && substituida() &&
+          request.resource.data.excluindo == true &&
+          ((!resource.data.get('excluindo',false) && camposAlterados().hasOnly(['excluindo'])) ||
+            (resource.data.get('excluindo',false) && !('excluidaEm' in resource.data) &&
+              camposAlterados().hasOnly(['excluidaEm']) && request.resource.data.excluidaEm == request.time));
         match /partes/{parte} {
+          allow delete: if podeApagarParte();
           allow read: if membro() && (publicada() || admin());
           allow create: if admin() && !publicada() && request.resource.data.versao == versao &&
             request.resource.data.indice is int && textoObrigatorio(request.resource.data.dados,300000);
         }
         match /indiceTcl/{parte} {
+          allow delete: if podeApagarParte();
           allow read: if membro() && (publicada() || admin());
           allow create: if admin() && !publicada() && request.resource.data.versao == versao &&
             request.resource.data.keys().hasOnly(['versao','indice','dados']) &&

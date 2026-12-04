@@ -257,15 +257,6 @@ function acompanharBase(necessaria){
   });
 }
 
-async function limparBase(){
-  if(!exigirPermissao('admin'))return;
-  try{
-    await apagarColecao(db.collection('base'));
-    registrarAuditoria('Base antiga limpa');
-    toast('Base antiga limpa.');
-  }catch(erro){toast(mensagemErro(erro));}
-}
-
 function prepararLista(id,dados){
   const atual = abasBipe[id] ||= {sessoes:{}};
   const mudou = atual.nome!==dados.nome || atual.excluindo!==dados.excluindo || atual.revisaoCatalogo!==dados.revisaoCatalogo;

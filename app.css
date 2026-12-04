@@ -45,9 +45,6 @@ nav button:focus-visible{outline-offset:-3px}
 .dot-green{width:7px;height:7px;border-radius:50%;background:var(--verde);display:inline-block;}
 .online-user{display:flex;align-items:center;gap:7px;margin-bottom:4px;font-size:12px;}
 #online-cnt{background:var(--prim);color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;font-weight:700;}
-.sidebar-actions{padding:8px 12px;border-top:1px solid var(--borda);}
-.sidebar-actions button{display:block;width:100%;margin-bottom:4px;background:var(--bg3);color:var(--muted);border:1px solid var(--borda);border-radius:7px;padding:7px 10px;font-size:12px;cursor:pointer;text-align:left;transition:all .15s;}
-.sidebar-actions button:hover{color:var(--err-txt);border-color:var(--accent);}
 
 main{flex:1;display:flex;flex-direction:column;overflow:hidden;}
 .topbar{background:var(--bg2);border-bottom:1px solid var(--borda);padding:0 20px;height:46px;display:flex;align-items:center;gap:12px;}

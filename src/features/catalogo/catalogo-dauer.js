@@ -325,6 +325,18 @@ async function publicarCatalogo(){
   finally{document.getElementById('catalogo-prever').disabled = false;}
 }
 
+const avisoCatalogoAtivo = 'Esta base está em uso pelo TCL, por Furos e na preparação de conferências. Publique uma nova base para a mesma unidade antes de excluir esta versão.';
+
+function prepararAtualizacaoDauer(nome,cnpj){
+  invalidarPreviaCatalogo();
+  document.getElementById('catalogo-unidade').value = nome;
+  document.getElementById('catalogo-cnpj').value = cnpj;
+  const arquivo = document.getElementById('catalogo-arquivo');
+  arquivo.value = '';
+  document.getElementById('catalogo-estado').textContent = 'Selecione o arquivo da nova base, gere a prévia e publique para esta unidade.';
+  arquivo.focus();
+}
+
 async function renderFonteDados(){
   if(!pode('admin'))return;
   const corpo = document.getElementById('historico-catalogo');
@@ -334,8 +346,52 @@ async function renderFonteDados(){
       const snap = await repositorioDauer.colecao().doc(u.id).collection('versoes').orderBy('at','desc').limit(20).get(servidor);
       return snap.docs.map(d=>({...d.data(),unidadeId:u.id,ativa:u.versao===d.id,versao:d.id}));
     }));
-    corpo.innerHTML = versoes.flat().sort((a,b)=>dataMs(b.at)-dataMs(a.at)).map(v=>`<tr><td>${esc(rotuloUnidadeCatalogo(v))}</td><td>${esc(v.arquivo)}</td><td>${esc(v.autor)}</td><td>${v.at?dataBr.format(dataMs(v.at)):'—'}</td><td>${v.total}</td><td>${v.ativa?'Ativa':`<button type="button" class="btn sec btn-sm" onclick="restaurarVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">Restaurar</button>`}</td></tr>`).join('')||'<tr><td colspan="6">Nenhuma publicação.</td></tr>';
+    corpo.innerHTML = versoes.flat().map(v=>{
+      const restaurar = v.ativa || v.excluindo?'':`<button type="button" class="btn sec btn-sm" onclick="restaurarVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">Restaurar</button>`;
+      const excluir = v.excluidaEm?'':`<button type="button" class="btn sec btn-sm" onclick="excluirVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">${v.excluindo?'Concluir exclusão':'Excluir versão'}</button>`;
+      const atualizar = v.ativa?`<button type="button" class="btn sec btn-sm" onclick="prepararAtualizacaoDauer(${arg(v.nome)},${arg(v.cnpj||'')})">Atualizar base</button>`:'';
+      const situacao = v.ativa?'Ativa':v.excluidaEm?'Excluída':v.excluindo?'Exclusão pendente':'Anterior';
+      return `<tr><td>${esc(rotuloUnidadeCatalogo(v))}</td><td>${esc(v.arquivo)}</td><td>${esc(v.autor)}</td><td>${v.at?dataBr.format(dataMs(v.at)):'—'}</td><td>${v.total}</td><td>${situacao}<div class="row-btn">${atualizar}${restaurar}${excluir}</div></td></tr>`;
+    }).join('')||'<tr><td colspan="6">Nenhuma publicação.</td></tr>';
   }catch(erro){corpo.innerHTML = `<tr><td colspan="6">${esc(mensagemErro(erro))}</td></tr>`;}
+}
+
+async function excluirVersaoDauer(id,versao,botao){
+  if(!exigirPermissao('admin') || botao.disabled)return;
+  const estado = document.getElementById('catalogo-historico-estado');
+  const unidade = repositorioDauer.colecao().doc(id);
+  const alvo = unidade.collection('versoes').doc(versao);
+  botao.disabled = true;
+  try{
+    const atual = await unidade.get(servidor);
+    if(atual.get('versao')===versao){
+      estado.textContent = avisoCatalogoAtivo;
+      const atualizar = botao.parentElement.querySelector('button');
+      atualizar?.focus();
+      return;
+    }
+    if(!atual.get('versao'))throw new Error('Publique uma base para esta unidade antes de excluir versões.');
+    const registro = await alvo.get(servidor);
+    if(!registro.exists || registro.get('excluidaEm'))return;
+    if(!registro.get('excluindo') && !confirm('Excluir definitivamente os livros desta versão anterior? As conferências já importadas conservam seus dados. Rascunhos antigos desta versão podem exigir uma nova prévia.'))return;
+    await db.runTransaction(async tx=>{
+      const [publicada,anterior] = await Promise.all([tx.get(unidade),tx.get(alvo)]);
+      if(!publicada.get('versao') || publicada.get('versao')===versao)throw new Error(avisoCatalogoAtivo);
+      if(!anterior.exists)throw new Error('Versão indisponível.');
+      if(!anterior.get('excluindo'))tx.update(alvo,{excluindo:true});
+    });
+    await Promise.all([apagarColecao(alvo.collection('partes')),apagarColecao(alvo.collection('indiceTcl'))]);
+    await db.runTransaction(async tx=>{
+      const anterior = await tx.get(alvo);
+      if(!anterior.get('excluidaEm'))tx.update(alvo,{excluidaEm:timestamp()});
+    });
+    registrarAuditoria('Versão do catálogo Dauer excluída · '+rotuloUnidadeCatalogo(atual.data()));
+    estado.textContent = 'Versão anterior excluída. A base ativa continua disponível.';
+    await renderFonteDados();
+  }catch(erro){
+    estado.textContent = mensagemErro(erro);
+    await renderFonteDados();
+  }finally{botao.disabled = false;}
 }
 
 async function restaurarVersaoDauer(id,versao,botao){
@@ -674,7 +730,7 @@ async function carregarPreviaDaBase(event){
     log.textContent = unidade.nome+' · '+lidas.length+' seção(ões)\n';
     if(semSaldo)log.append(document.createTextNode(semSaldo+' registro(s) com saldo ausente ou inválido foram deixados fora da lista.\n'));
     if(localIndefinido)log.append(document.createTextNode(localIndefinido+' produto(s) ficaram em “Localização a revisar” porque o saldo por seção não estava disponível.'));
-    await registrarAndamentoImportacao({catalogo:{id:unidade.id,nome:unidade.nome,versao:unidade.versao,partes:unidade.partes}});
+    await registrarAndamentoImportacao(lidas);
     if(leitura===leituraImportacao)mostrarAndamentoImportacao('Prévia pronta','Revise o destino e selecione as seções para aplicar à lista.');
   }catch(erro){
     if(leitura===leituraImportacao)mostrarAndamentoImportacao('Falha ao preparar catálogo',mensagemErro(erro));

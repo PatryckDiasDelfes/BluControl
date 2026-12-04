@@ -39,6 +39,9 @@ O relatório **Posição do Estoque por Localização** pode trazer **Preço Ven
 
 A prévia mostra exemplos e destaca variações de preço de 30% ou mais e estoques que passaram a zero. No histórico da unidade, **Restaurar** republica o conteúdo da versão selecionada em uma nova versão ativa e mantém o histórico.
 
+Em **Configurações → Fonte de dados → Histórico de importações**, administradores podem excluir os dados de uma versão anterior. A versão ativa fica protegida. Para substituí-la, use **Atualizar base**, selecione outro arquivo da mesma unidade e publique. Conferências já importadas conservam as próprias seções e bipagens. Se um rascunho antigo usava uma versão excluída, gere uma nova prévia com a base ativa.
+
+
 Um ISBN com três exemplares esperados aceita três bipes. O quarto recebe **EXCEDIDO**. O mesmo ISBN pode existir em listas diferentes, inclusive em seções de mesmo nome. Dentro de uma única lista, o cadastro do mesmo ISBN em seções diferentes recebe **ALERTA** e a leitura fica sinalizada no histórico da lista, sem uma seção atribuída. Linhas repetidas do mesmo ISBN em uma seção aparecem em **ALERTA**, com suas quantidades somadas. Reimportar o mesmo arquivo é idempotente. Reimportar uma localização com o mesmo nome substitui o catálogo daquela seção. Se a alteração mover ou retirar ISBNs de seções que já têm bipes, o sistema pede confirmação.
 
 ## Acompanhar e pausar uma importação
