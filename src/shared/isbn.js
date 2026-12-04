@@ -9,4 +9,13 @@ function isbnCanonico(valor){
   return corpo+digito13(corpo);
 }
 
-if(typeof module!=='undefined')module.exports = {isbnCanonico};
+function isbnDez(valor){
+  const isbn = isbnCanonico(valor);
+  if(!isbn.startsWith('978'))return '';
+  const corpo = isbn.slice(3,-1);
+  const soma = [...corpo].reduce((total,d,i)=>total+Number(d)*(10-i),0);
+  const digito = (11-soma%11)%11;
+  return corpo+(digito===10?'X':digito);
+}
+
+if(typeof module!=='undefined')module.exports = {isbnCanonico,isbnDez};

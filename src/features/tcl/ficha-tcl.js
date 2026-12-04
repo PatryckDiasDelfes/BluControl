@@ -10,7 +10,7 @@ function consultarLivroTcl(isbn){
   if(!usuario || usuario.uid!==ME.uid)return Promise.reject(new Error('Entre novamente para consultar a ficha.'));
   item.pedido = usuario.getIdToken().then(token=>{
     if(auth.currentUser?.uid!==usuario.uid)throw new Error('A sessão de acesso mudou.');
-    return fetch('/api/livro?isbn='+isbn+'&v=4',{
+    return fetch('/api/livro?isbn='+isbn+'&v=5',{
       signal:AbortSignal.timeout(13000),headers:{Authorization:'Bearer '+token},cache:'no-store'
     });
   })
@@ -43,38 +43,119 @@ function enderecoFichaTcl(valor){
   }catch{return '';}
 }
 
+function fichaDeCapaAtualTcl(ficha){
+  return fichaTclAtual===ficha && document.getElementById('tcl-modal').open;
+}
+
+function cancelarCapasTcl(ficha){
+  if(!ficha)return;
+  ficha.pedidoCapaReserva?.abort();
+  for(const cancelar of ficha.carregamentosCapa.values())cancelar();
+}
+
+function enderecoCapaTcl(valor){
+  const url = enderecoFichaTcl(valor);
+  if(!url)return '';
+  const caminho = new URL(url).pathname;
+  return /(?:^|[\/_-])(?:no[_-]?cover|sem[_-]?capa|no[_-]?image|image[_-]?not[_-]?available|placeholder)(?:[._\/-]|$)/i.test(caminho)?'':url;
+}
+
 function definirCapaTcl(ficha,enderecos){
-  const imagem = document.getElementById('tcl-capa');
-  const vazia = document.getElementById('tcl-capa-vazia');
-  const modal = document.getElementById('tcl-modal');
-  ficha.capas = [...new Set(enderecos.map(enderecoFichaTcl).filter(Boolean))];
-  if(ficha.capaAtiva && ficha.capas.includes(ficha.capaAtiva))return;
-  function tentarCapa(){
-    const url = ficha.capas.find(capa=>!ficha.capasFalhas.has(capa));
-    ficha.capaAtiva = url;
-    imagem.hidden = true;
-    vazia.hidden = false;
-    vazia.textContent = url?'Buscando capa…':'Capa indisponível';
-    if(!url){imagem.removeAttribute('src');return;}
-    const atual = ()=>modal.open && fichaTclAtual===ficha && ficha.capaAtiva===url;
-    const falhar = ()=>{
-      clearTimeout(timer);
-      if(!atual())return;
-      ficha.capasFalhas.add(url);
-      tentarCapa();
-    };
-    const timer = setTimeout(falhar,2800);
-    imagem.onload = ()=>{
-      clearTimeout(timer);
-      if(!atual())return;
-      if(imagem.naturalWidth<32 || imagem.naturalHeight<32){falhar();return;}
-      imagem.hidden = false;
-      vazia.hidden = true;
-    };
-    imagem.onerror = falhar;
-    imagem.src = url;
+  ficha.capas = [...new Set(enderecos.map(enderecoCapaTcl).filter(Boolean))];
+  ficha.capaImportada = enderecoCapaTcl(ficha.produto?.capa);
+  if(ficha.capaEncontrada){
+    const importada = ficha.capaImportada;
+    if(importada && importada!==ficha.capaEncontrada && !ficha.capasFalhas.has(importada) &&
+      !ficha.carregamentosCapa.has(importada))carregarCapaTcl(ficha,importada);
+    return;
   }
-  tentarCapa();
+  if(!ficha.capaEncontrada && !ficha.carregamentosCapa.size){
+    const anterior = document.getElementById('tcl-capa');
+    anterior.hidden = true;
+    anterior.removeAttribute('src');
+    document.getElementById('tcl-capa-vazia').hidden = false;
+  }
+  avancarCapasTcl(ficha);
+}
+
+function avancarCapasTcl(ficha){
+  if(fichaTclAtual!==ficha || ficha.capaEncontrada)return;
+  const candidatos = [...new Set([...ficha.capas,...ficha.capasReserva])]
+    .filter(url=>!ficha.capasFalhas.has(url) && !ficha.carregamentosCapa.has(url));
+  const vagas = Math.max(0,(ficha.fichaConsultada?2:1)-ficha.carregamentosCapa.size);
+  for(const url of candidatos.slice(0,vagas))carregarCapaTcl(ficha,url);
+  const vazia = document.getElementById('tcl-capa-vazia');
+  if(ficha.carregamentosCapa.size || !ficha.fichaConsultada || ficha.pedidoCapaReserva){
+    vazia.textContent = 'Buscando capa…';
+    return;
+  }
+  if(ficha.isbnValidado && !ficha.reservaCapaConsultada && fichaDeCapaAtualTcl(ficha)){
+    vazia.textContent = 'Buscando capa em outras fontes…';
+    consultarCapasReservaTcl(ficha);
+    return;
+  }
+  vazia.textContent = 'Capa indisponível';
+}
+
+function carregarCapaTcl(ficha,url){
+  const imagem = new Image();
+  imagem.referrerPolicy = 'no-referrer';
+  const encerrar = ()=>{
+    clearTimeout(timer);
+    imagem.onload = imagem.onerror = null;
+    ficha.carregamentosCapa.delete(url);
+  };
+  const cancelar = ()=>{
+    encerrar();
+    imagem.removeAttribute('src');
+  };
+  const falhar = ()=>{
+    cancelar();
+    if(!fichaDeCapaAtualTcl(ficha))return;
+    ficha.capasFalhas.add(url);
+    avancarCapasTcl(ficha);
+  };
+  const timer = setTimeout(falhar,3500);
+  ficha.carregamentosCapa.set(url,cancelar);
+  imagem.onload = ()=>{
+    if(!fichaDeCapaAtualTcl(ficha)){cancelar();return;}
+    if(imagem.naturalWidth<32 || imagem.naturalHeight<32){falhar();return;}
+    encerrar();
+    ficha.capaEncontrada = url;
+    ficha.pedidoCapaReserva?.abort();
+    for(const [capa,cancelar] of ficha.carregamentosCapa)if(capa!==ficha.capaImportada)cancelar();
+    imagem.id = 'tcl-capa';
+    imagem.alt = '';
+    document.getElementById('tcl-capa').replaceWith(imagem);
+    document.getElementById('tcl-capa-vazia').hidden = true;
+    if(ficha.capaImportada && ficha.capaImportada!==url)definirCapaTcl(ficha,ficha.capas);
+  };
+  imagem.onerror = falhar;
+  imagem.src = url;
+}
+
+async function consultarCapasReservaTcl(ficha){
+  ficha.reservaCapaConsultada = true;
+  const usuario = auth.currentUser;
+  if(!usuario || usuario.uid!==ME.uid){avancarCapasTcl(ficha);return;}
+  const controle = ficha.pedidoCapaReserva = new AbortController();
+  try{
+    const token = await usuario.getIdToken();
+    if(!fichaDeCapaAtualTcl(ficha) || auth.currentUser?.uid!==usuario.uid)return;
+    const resposta = await fetch('/api/livro?'+new URLSearchParams({isbn:ficha.isbnValidado,capas:'reserva'}),{
+      headers:{Authorization:'Bearer '+token},cache:'no-store',
+      signal:AbortSignal.any([controle.signal,AbortSignal.timeout(8500)])
+    });
+    if(!resposta.ok)return;
+    const dados = await resposta.json();
+    if(dados.isbn===ficha.isbnValidado && Array.isArray(dados.capas)){
+      ficha.capasReserva = dados.capas.slice(0,8).map(enderecoCapaTcl).filter(Boolean);
+    }
+  }catch{ /* As capas do catálogo continuam disponíveis. */ }
+  finally{
+    ficha.pedidoCapaReserva = null;
+    if(fichaDeCapaAtualTcl(ficha))avancarCapasTcl(ficha);
+  }
 }
 
 function formatarPrecoTcl(valor){
@@ -101,8 +182,9 @@ function renderFichaTcl(ficha,externo=null){
   textoOpcionalTcl('tcl-isbn-ficha',isbn?'ISBN '+isbn:'');
   textoOpcionalTcl('tcl-autor-ficha',dados('autor'));
   textoOpcionalTcl('tcl-edicao-ficha',[dados('editora'),dados('ano')].filter(temDadoTcl).join(' · '));
-  const capaIsbn = ficha.isbnValidado?'https://covers.openlibrary.org/b/isbn/'+ficha.isbnValidado+'-M.jpg?default=false':'';
-  definirCapaTcl(ficha,[produto?.capa,...(externo?.capas||[]),externo?.capa,capaIsbn]);
+  const capasIsbn = [ficha.isbnValidado,isbnDez(ficha.isbnValidado)].filter(Boolean)
+    .map(codigo=>'https://covers.openlibrary.org/b/isbn/'+codigo+'-M.jpg?default=false');
+  definirCapaTcl(ficha,[produto?.capa,...(externo?.capas||[]),externo?.capa,...capasIsbn]);
 
   document.getElementById('tcl-unidade-ficha-titulo').textContent = unidade?rotuloUnidadeCatalogo(unidade):'Dados da unidade';
   textoOpcionalTcl('tcl-disponibilidade-ficha',produto?'':ficha.disponibilidade);
@@ -137,6 +219,7 @@ function statusFichaTcl(texto,fonte){
 }
 
 function selecionarBuscaAposFichaTcl(){
+  if(!document.getElementById('tcl-modal').open)cancelarCapasTcl(fichaTclAtual);
   const busca = document.getElementById('tcl-busca');
   if(document.activeElement===busca)busca.select();
 }
@@ -145,8 +228,10 @@ async function abrirFichaTcl(produto,codigoDigitado=''){
   const modal = document.getElementById('tcl-modal');
   const unidade = unidadesCatalogo.find(u=>u.id===document.getElementById('tcl-unidade').value);
   const isbn = [produto?.isbn,produto?.codigoBarras,produto?.codigo,codigoDigitado].map(isbnCanonico).find(Boolean);
+  cancelarCapasTcl(fichaTclAtual);
   const ficha = fichaTclAtual = {
     produto,isbn:isbn||produto?.isbn,isbnValidado:isbn,unidade,tituloEspera:'Consultando ISBN',capasFalhas:new Set(),
+    carregamentosCapa:new Map(),capasReserva:[],fichaConsultada:!isbn,
     disponibilidade:indiceTcl?'Este ISBN não consta no catálogo da unidade.':'Catálogo da unidade indisponível.'
   };
   document.getElementById('tcl-proximo-isbn').value = '';
@@ -194,6 +279,9 @@ async function abrirFichaTcl(produto,codigoDigitado=''){
     ficha.tituloEspera = 'Consulta indisponível';
     renderFichaTcl(ficha);
     statusFichaTcl('A consulta bibliográfica está indisponível. Tente novamente mais tarde.');
+  }finally{
+    ficha.fichaConsultada = true;
+    if(fichaDeCapaAtualTcl(ficha))avancarCapasTcl(ficha);
   }
 }
 

@@ -1,4 +1,4 @@
-const {isbnCanonico} = require('../src/shared/isbn.js');
+const {isbnCanonico,isbnDez} = require('../src/shared/isbn.js');
 
 function texto(valor,limite=400){
   return typeof valor==='string'?valor.replace(/<br\s*\/?\s*>|<\/p>/gi,'\n')
@@ -43,24 +43,33 @@ async function volumesGoogle(consulta){
   return (resposta.items||[]).map(item=>item.volumeInfo).filter(livro=>livro?.title);
 }
 
+function capasGoogle(livro){
+  const imagem = livro.imageLinks||{};
+  return [imagem.thumbnail,imagem.smallThumbnail,imagem.medium,imagem.large].map(urlPublica).filter(Boolean);
+}
+
 async function googleBooks(isbn){
   const edicoes = (await volumesGoogle('isbn:'+isbn)).filter(livro=>
     livro.industryIdentifiers?.some(id=>isbnCanonico(id.identifier)===isbn));
-  const livro = edicoes.find(item=>urlPublica(item.imageLinks?.thumbnail||item.imageLinks?.smallThumbnail))||edicoes[0];
-  return livro?dadosGoogleBooks(livro):null;
+  const livro = edicoes.find(item=>capasGoogle(item).length)||edicoes[0];
+  if(!livro)return null;
+  const capas = [...new Set([livro,...edicoes.filter(item=>item!==livro)].flatMap(capasGoogle))].slice(0,4);
+  return {...dadosGoogleBooks(livro),capas};
 }
 
 function dadosGoogleBooks(livro){
   return {
     titulo:texto(livro.title),autor:listaDeNomes(livro.authors),editora:texto(livro.publisher),
     ano:anoPublicacao(livro.publishedDate),paginas:livro.pageCount||null,genero:listaDeNomes(livro.categories),
-    sinopse:texto(livro.description,5000),capa:urlPublica(livro.imageLinks?.thumbnail||livro.imageLinks?.smallThumbnail),
+    sinopse:texto(livro.description,5000),capa:capasGoogle(livro)[0]||'',
     fonte:'Google Books',link:urlPublica(livro.infoLink)
   };
 }
 
-async function brasilApi(isbn){
-  const livro = await buscarJson('https://brasilapi.com.br/api/isbn/v1/'+isbn,4500);
+async function brasilApi(isbn,provedor=''){
+  const url = new URL('https://brasilapi.com.br/api/isbn/v1/'+isbn);
+  if(provedor)url.searchParams.set('providers',provedor);
+  const livro = await buscarJson(url,provedor?3200:4500);
   if(!livro?.title || isbnCanonico(livro.isbn)!==isbn)return null;
   return {
     titulo:texto(livro.title),autor:listaDeNomes(livro.authors),editora:texto(livro.publisher),
@@ -92,13 +101,15 @@ async function openLibrary(isbn){
     ano:anoPublicacao(livro.publish_date),paginas:livro.number_of_pages||null,
     assunto:listaDeNomes(livro.subjects),genero:generoDeAssuntos(livro.subjects),sinopse:texto(typeof livro.description==='object'?livro.description?.value:livro.description,5000),
     capa:urlPublica(livro.cover?.medium||livro.cover?.large),
+    capas:[livro.cover?.medium,livro.cover?.large,livro.cover?.small].map(urlPublica).filter(Boolean),
     fonte:'Open Library',link:urlPublica(livro.url)
   };
 }
 
 async function internetArchive(isbn){
   const url = new URL('https://archive.org/advancedsearch.php');
-  url.searchParams.set('q',`mediatype:texts AND isbn:"${isbn}"`);
+  const dez = isbnDez(isbn);
+  url.searchParams.set('q',`mediatype:texts AND (isbn:"${isbn}"${dez?' OR isbn:"'+dez+'"':''})`);
   for(const campo of ['isbn','title','identifier','creator','publisher','date','subject','description']){
     url.searchParams.append('fl[]',campo);
   }
@@ -113,8 +124,47 @@ async function internetArchive(isbn){
     titulo:texto(livro.title),autor:listaDeNomes(lista(livro.creator)),editora:listaDeNomes(lista(livro.publisher)),
     ano:anoPublicacao(livro.date),assunto:listaDeNomes(lista(livro.subject)),genero:generoDeAssuntos(lista(livro.subject)),
     sinopse:lista(livro.description).map(v=>texto(v,5000)).find(Boolean)||'',fonte:'Internet Archive',
+    capa:id?'https://archive.org/download/'+encodeURIComponent(id)+'/page/cover_w320.jpg':'',
     link:id?'https://archive.org/details/'+encodeURIComponent(id):''
   };
+}
+
+async function capasGooglePorIsbn(isbn){
+  const identificadores = [isbn,isbnDez(isbn)].filter(Boolean).map(codigo=>'ISBN:'+codigo);
+  const url = new URL('https://books.google.com/books');
+  url.search = new URLSearchParams({jscmd:'viewapi',bibkeys:identificadores.join(','),callback:'blulivroCapas'});
+  const resposta = await fetch(url,{signal:AbortSignal.timeout(3200)});
+  if(!resposta.ok)throw new Error('Capas do Google Books indisponíveis');
+  // A API retorna JSONP. Leia o conteúdo como dados, sem executar a resposta.
+  const corpo = /^blulivroCapas\(([\s\S]*)\);?\s*$/.exec((await resposta.text()).trim());
+  if(!corpo)throw new Error('Resposta inválida do Google Books');
+  const registros = JSON.parse(corpo[1]);
+  return identificadores.map(chave=>{
+    const thumb = urlPublica(registros[chave]?.thumbnail_url);
+    if(!thumb)return '';
+    const imagem = new URL(thumb);
+    return imagem.hostname==='books.google.com' && imagem.pathname==='/books/content'?imagem.href:'';
+  });
+}
+
+async function capasEdicaoOpenLibrary(isbn){
+  const livro = await buscarJson('https://openlibrary.org/isbn/'+isbn+'.json',3200);
+  const codigos = [...(livro.isbn_13||[]),...(livro.isbn_10||[])];
+  if(!codigos.some(codigo=>isbnCanonico(codigo)===isbn))return [];
+  return (livro.covers||[]).filter(id=>Number.isSafeInteger(id) && id>0).slice(0,2)
+    .map(id=>'https://covers.openlibrary.org/b/id/'+id+'-M.jpg?default=false');
+}
+
+async function consultarCapasReserva(isbn){
+  const respostas = await Promise.allSettled([
+    brasilApi(isbn,'mercado-editorial').then(livro=>[livro?.capa]),
+    capasGooglePorIsbn(isbn),
+    capasEdicaoOpenLibrary(isbn),
+    internetArchive(isbn).then(livro=>[livro?.capa])
+  ]);
+  const capas = [...new Set(respostas.flatMap(r=>r.value||[]).filter(Boolean))];
+  const falhaTotal = respostas.every(r=>r.status==='rejected');
+  return {capas,falhaTotal};
 }
 
 function normalizarTitulo(titulo){
@@ -164,14 +214,21 @@ module.exports = async function(req,res){
   }
   const isbn = isbnCanonico(req.query?.isbn);
   if(!isbn)return res.status(400).json({erro:'ISBN inválido'});
-  const salvo = fichasPorIsbn.get(isbn);
+  const reservaDeCapas = req.query?.capas==='reserva';
+  const chaveCache = reservaDeCapas?'capas:'+isbn:isbn;
+  const salvo = fichasPorIsbn.get(chaveCache);
   if(salvo?.expira>Date.now())return res.status(salvo.status).json(salvo.body);
   const salvarFicha = (status,body,duracao)=>{
-    fichasPorIsbn.delete(isbn);
+    fichasPorIsbn.delete(chaveCache);
     if(fichasPorIsbn.size>=256)fichasPorIsbn.delete(fichasPorIsbn.keys().next().value);
-    fichasPorIsbn.set(isbn,{status,body,expira:Date.now()+duracao});
+    fichasPorIsbn.set(chaveCache,{status,body,expira:Date.now()+duracao});
     return res.status(status).json(body);
   };
+  if(reservaDeCapas){
+    const {capas,falhaTotal} = await consultarCapasReserva(isbn);
+    if(falhaTotal)return res.status(503).json({erro:'Fontes de capa indisponíveis'});
+    return salvarFicha(200,{isbn,capas},capas.length?3600000:120000);
+  }
   const fontes = [googleBooks,openLibrary,brasilApi];
   if(process.env.ISBNDB_API_KEY)fontes.push(isbnDb);
   const respostas = await Promise.allSettled(fontes.map(buscar=>buscar(isbn)));
@@ -183,7 +240,7 @@ module.exports = async function(req,res){
     if(reserva.value)livros.push(reserva.value);
   }
   if(livros.length){
-    const capas = [...new Set(livros.map(livro=>livro.capa).filter(Boolean))];
+    const capas = [...new Set(livros.flatMap(livro=>[livro.capa,...(livro.capas||[])]).filter(Boolean))];
     const ficha = {...livros[0]};
     const fontesUsadas = new Set([ficha.fonte]);
     for(const campo of ['autor','editora','ano','paginas','genero','assunto','sinopse']){
