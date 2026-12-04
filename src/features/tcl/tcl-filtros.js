@@ -10,11 +10,49 @@ function recuperarBibliografiaTcl(){
   return recuperacaoBibliografia;
 }
 
-function guardarBibliografiaTcl(isbn,livro){
-  const registro = {isbn,autor:livro?.autor||'',editora:livro?.editora||'',genero:livro?.genero||'',
-    assunto:livro?.assunto||'',sinopse:livro?.sinopse?.slice(0,1400)||'',at:Date.now()};
-  bibliografiaTcl.set(isbn,registro);
+function gravarBibliografiaTcl(registro){
+  bibliografiaTcl.set(registro.isbn,registro);
   operarCacheTcl('readwrite',store=>store.put(registro),'bibliografia').catch(()=>{});
+}
+
+function guardarBibliografiaTcl(isbn,livro){
+  const anterior = bibliografiaTcl.get(isbn)||{};
+  const registro = {...anterior,isbn,at:Date.now()};
+  for(const campo of ['titulo','autor','editora','genero','assunto','sinopse']){
+    const valor = livro?.[campo];
+    if(typeof valor==='string' && valor)registro[campo] = valor.slice(0,campo==='sinopse'?1400:400);
+  }
+  gravarBibliografiaTcl(registro);
+}
+
+function registrarConsultaBibliografiaTcl(isbn){
+  if(!isbn)return;
+  recuperarBibliografiaTcl().then(()=>{
+    const anterior = bibliografiaTcl.get(isbn)||{};
+    gravarBibliografiaTcl({...anterior,isbn,consultas:(anterior.consultas||0)+1,ultimaConsulta:Date.now()});
+  });
+}
+
+function isbnsParaCompletarTcl(produtos,limite,{apenasSinopse=true}={}){
+  const corte = Date.now()-7*86400000;
+  const vistos = new Set();
+  return produtos.flatMap(produto=>{
+    const isbn = isbnDoProdutoTcl(produto);
+    if(!isbn || vistos.has(isbn))return [];
+    vistos.add(isbn);
+    const meta = bibliografiaTcl.get(isbn);
+    const temSinopse = produto.sinopse || meta?.sinopse;
+    const temTema = produto.genero || produto.assunto || meta?.genero || meta?.assunto;
+    if((temSinopse && (apenasSinopse || temTema)) || meta?.at>=corte)return [];
+    return [{isbn,consultas:meta?.consultas||0,ultimaConsulta:meta?.ultimaConsulta||0}];
+  }).sort((a,b)=>b.consultas-a.consultas || b.ultimaConsulta-a.ultimaConsulta)
+    .slice(0,limite).map(({isbn})=>isbn);
+}
+
+async function completarFichaBibliograficaTcl(isbn){
+  const livro = await consultarLivroTcl(isbn);
+  if(!livro)guardarBibliografiaTcl(isbn,null);
+  return livro;
 }
 
 function isbnDoProdutoTcl(p){
@@ -68,29 +106,21 @@ async function enriquecerResultadosTcl(){
     if(indiceTcl!==indice || telaAtual!=='tcl')return;
     const valor = textoDeBusca(document.getElementById('tcl-busca').value);
     const itens = filtrarDetalhesTcl(filtrarProdutosTcl(indice,valor),filtrosAtuaisTcl(),true);
-    const corte = Date.now()-7*86400000;
-    const candidatos = new Set();
-    for(const item of itens){
-      const isbn = isbnDoProdutoTcl(item);
-      if(isbn && !(bibliografiaTcl.get(isbn)?.at>=corte))candidatos.add(isbn);
-      if(candidatos.size>=20)break;
-    }
-    const lote = [...candidatos];
+    const lote = isbnsParaCompletarTcl(itens,20,{apenasSinopse:false});
     if(!lote.length){estado.textContent = 'Os ISBNs disponíveis neste recorte já foram consultados.';return;}
     let completos=0, falhas=0;
     for(let i=0;i<lote.length;i+=4){
       if(indiceTcl!==indice || telaAtual!=='tcl'){estado.textContent='Consulta interrompida ao mudar de catálogo.';return;}
       estado.textContent = 'Consultando ISBNs · '+i+'/'+lote.length;
       const respostas = await Promise.allSettled(lote.slice(i,i+4).map(async isbn=>{
-        const livro = await consultarLivroTcl(isbn);
-        if(!livro)guardarBibliografiaTcl(isbn,null);
-        if(livro?.genero || livro?.assunto)completos++;
+        const livro = await completarFichaBibliograficaTcl(isbn);
+        if(livro?.sinopse)completos++;
       }));
       falhas += respostas.filter(r=>r.status==='rejected').length;
       // Evita insistir em lote quando todas as fontes estão indisponíveis.
       if(falhas===i+respostas.length)break;
     }
-    estado.textContent = completos+' ISBN(s) com gênero ou assunto neste lote.'+
+    estado.textContent = completos+' ISBN(s) com sinopse encontrada neste lote.'+
       (falhas?' Algumas consultas falharam. Tente novamente.':' Clique novamente para consultar o próximo lote, se houver.');
     renderTcl();
   }finally{botao.disabled = false;}

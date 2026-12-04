@@ -60,8 +60,14 @@ function ranquearSimilaresTcl(produtos,consulta,base,metadados){
     const pontos = (mesmaFrase?20:0)+coincidencias[0]*8+coincidencias[1]*3+coincidencias[2]*2
       +(mesmaAutoria?7:0)+Math.min(contexto,5)*4+Math.min(temaExpandido,4)*2+Math.min(sinopseEmComum,8);
     if(!pontos || (!mesmaFrase && !mesmaAutoria && !contexto && !temaExpandido && !coincidencias.some(Boolean) && sinopseEmComum<3))continue;
-    resultados.push({produto,sinais,pontos,motivo:mesmaFrase||coincidencias[0]?'Título relacionado':
-      mesmaAutoria?'Mesmo autor':contexto||coincidencias[1]?'Assunto relacionado':sinopseEmComum>=3||coincidencias[2]?'Sinopse relacionada':'Tema relacionado'});
+    const motivos = [];
+    if(mesmaFrase || coincidencias[0]>1)motivos.push('Título parecido');
+    else if(coincidencias[0])motivos.push('Palavra em comum no título');
+    if(mesmaAutoria)motivos.push('Mesmo autor');
+    if(contexto || coincidencias[1])motivos.push('Tema em comum');
+    if(sinopseEmComum>=3 || coincidencias[2])motivos.push('Termos relacionados na sinopse');
+    if(!motivos.length)motivos.push('Termos associados ao tema');
+    resultados.push({produto,sinais,pontos,motivos});
   }
   return resultados.sort((a,b)=>b.pontos-a.pontos || a.produto.titulo.localeCompare(b.produto.titulo,'pt-BR'))
     .filter(({produto})=>{
@@ -73,6 +79,7 @@ function ranquearSimilaresTcl(produtos,consulta,base,metadados){
 }
 
 let consultaSimilaresTcl;
+let proximoEnriquecimentoSimilaresTcl = 0;
 
 function limparSimilaresTcl(){
   consultaSimilaresTcl?.abort();
@@ -82,9 +89,10 @@ function limparSimilaresTcl(){
 }
 
 function mostrarSimilaresTcl(resultados){
-  const html = resultados.slice(0,8).map(({produto,motivo})=>
+  const html = resultados.slice(0,8).map(({produto,motivos,sinais})=>
     `<li><div><button class="btn sec btn-sm" type="button" onclick="mostrarProdutoTcl(${arg(produto.codigo)})">${esc(produto.titulo)}</button>
-      <small>${esc(motivo)}${produto.autor?' · '+esc(produto.autor):''}</small></div>
+      ${sinais.autor?'<small>'+esc(sinais.autor)+'</small>':''}
+      <small class="tcl-motivos">${motivos.map(motivo=>'<span>'+esc(motivo)+'</span>').join('')}</small></div>
       <span>${esc(produto.estoque)} em estoque · ${formatarPrecoTcl(produto.preco)}</span></li>`
   ).join('');
   document.getElementById('tcl-similares-resultados').innerHTML = html;
@@ -162,7 +170,18 @@ async function buscarSimilaresTcl(event,referencia){
     mostrarSimilaresTcl(locais);
     estado.textContent = locais.length?'Sugestões do catálogo da unidade.':'Nenhum livro relacionado com estoque. Tente incluir o gênero, o autor ou o tema.';
     const usuario = auth.currentUser;
-    if(locais.length<2 || !usuario || usuario.uid!==ME.uid)return;
+    if(!usuario || usuario.uid!==ME.uid)return;
+    const lote = isbnsParaCompletarTcl(locais.slice(0,8).map(({produto})=>produto),2);
+    if(lote.length && Date.now()>=proximoEnriquecimentoSimilaresTcl){
+      proximoEnriquecimentoSimilaresTcl = Date.now()+60000;
+      estado.textContent = 'Sugestões do catálogo · consultando sinopses de até dois livros…';
+      await Promise.allSettled(lote.map(completarFichaBibliograficaTcl));
+      if(!atual())return;
+      locais = ranquear();
+      mostrarSimilaresTcl(locais);
+      estado.textContent = 'Sugestões do catálogo da unidade.';
+    }
+    if(locais.length<2)return;
     const token = await usuario.getIdToken();
     if(!atual() || auth.currentUser?.uid!==usuario.uid)return;
     const resposta = await fetch('/api/similares',{

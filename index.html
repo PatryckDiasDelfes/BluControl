@@ -111,7 +111,7 @@
             <label>Assunto <input type="search" id="tcl-assunto" oninput="programarBuscaTcl()"></label>
           </div>
           <div class="row-btn"><button class="btn sec btn-sm" type="button" onclick="limparFiltrosTcl()">Limpar filtros</button><button class="btn sec btn-sm" id="tcl-enriquecer" type="button" onclick="enriquecerResultadosTcl()">Completar dados por ISBN</button></div>
-          <p class="ajuda" id="tcl-dados-filtros" role="status">Gênero e assunto usam os dados já consultados. Complete os resultados por ISBN para ampliar o filtro.</p>
+          <p class="ajuda" id="tcl-dados-filtros" role="status">Complete gênero, assunto e sinopse por ISBN. O lote começa pelos títulos mais consultados neste navegador.</p>
         </details>
         <p class="ajuda" id="tcl-status" role="status"></p>
         <div class="tbl-wrap"><table><thead><tr><th>Produto</th><th>Preço de venda</th><th>Estoque</th><th>Localização</th><th>ISBN</th></tr></thead><tbody id="tcl-resultados"></tbody></table></div>
@@ -151,6 +151,7 @@
         <h2>Catálogo Dauer</h2>
         <form onsubmit="gerarPreviaCatalogo(event)">
           <div class="form-group"><label for="catalogo-unidade">Unidade</label><input type="text" id="catalogo-unidade" maxlength="80" required oninput="invalidarPreviaCatalogo()"></div>
+          <div class="form-group"><label for="catalogo-cnpj">CNPJ da unidade (opcional)</label><input type="text" id="catalogo-cnpj" maxlength="18" autocomplete="off" oninput="invalidarPreviaCatalogo()"></div>
           <div class="form-group"><label for="catalogo-arquivo">Arquivo do Dauer</label><input type="file" id="catalogo-arquivo" accept=".xls,.xlsx,.xlsm,.xml" required onchange="invalidarPreviaCatalogo()"></div>
           <p class="ajuda">Para completar produtos da unidade, importe uma planilha com ISBN e Preço de venda ou URL da capa.</p>
           <div class="row-btn"><button class="btn sec" id="catalogo-prever" type="submit">Gerar prévia</button><button class="btn" id="catalogo-publicar" type="button" onclick="publicarCatalogo()" disabled>Publicar catálogo</button></div>
@@ -606,7 +607,7 @@
     <div class="modal-footer"><button type="button" class="btn sec" onclick="arquivarLista()">Arquivar lista</button><button type="submit" class="btn">Salvar nome</button></div>
   </form>
 </dialog>
-<dialog id="tcl-modal" class="modal modal-ferramenta tcl-dialogo" aria-labelledby="tcl-titulo-ficha" onclose="selecionarBuscaAposFichaTcl()">
+<dialog id="tcl-modal" class="modal modal-ferramenta tcl-dialogo" aria-labelledby="tcl-titulo-ficha" onclose="selecionarBuscaAposFichaTcl()" onkeydown="atalhoEstoqueTcl(event)">
   <header class="tcl-modal-barra">
     <span>Ficha do livro</span>
     <button type="button" class="btn-x" aria-label="Fechar ficha" onclick="this.closest('dialog').close()">×</button>
@@ -635,9 +636,18 @@
       <dl id="tcl-dados-unidade" class="tcl-operacao"></dl>
       <div class="row-btn">
         <button type="button" class="btn sec btn-sm" id="tcl-botao-similares" onclick="sugerirAPartirDaFichaTcl()" hidden>Ver livros parecidos</button>
-        <button type="button" class="btn sec btn-sm" id="tcl-outras" onclick="verOutrasUnidadesTcl()" hidden>Ver outras unidades</button>
       </div>
-      <div id="tcl-outras-resultado" class="tcl-outras-resultado" role="status" hidden></div>
+      <details id="tcl-estoque" class="tcl-estoque" ontoggle="if(this.open)verOutrasUnidadesTcl()" hidden>
+        <summary>Detalhar estoque por unidade <kbd>F7</kbd></summary>
+        <p class="ajuda" id="tcl-estoque-status" role="status"></p>
+        <div class="tbl-wrap" id="tcl-outras-resultado" hidden>
+          <table aria-label="Estoque da edição nos catálogos por unidade">
+            <thead><tr><th scope="col">Unidade</th><th scope="col">Estoque</th><th scope="col">Localização</th><th scope="col">Preço</th></tr></thead>
+            <tbody id="tcl-estoque-unidades"></tbody>
+          </table>
+        </div>
+        <button type="button" class="btn sec btn-sm" id="tcl-estoque-tentar" onclick="verOutrasUnidadesTcl(true)" hidden>Tentar novamente</button>
+      </details>
     </section>
     <section class="tcl-edicao-ficha" id="tcl-edicao-detalhes" aria-label="Detalhes bibliográficos" hidden>
       <dl class="tcl-detalhes" id="tcl-ficha"></dl>

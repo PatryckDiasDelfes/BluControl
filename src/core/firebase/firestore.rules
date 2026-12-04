@@ -279,12 +279,15 @@ service cloud.firestore {
         let ref = /databases/$(database)/documents/catalogosDauer/$(unidade)/versoes/$(dados.versao);
         return !exists(ref) && getAfter(ref).data.uid == request.auth.uid &&
           getAfter(ref).data.at == request.time && getAfter(ref).data.partes == dados.partes &&
-          getAfter(ref).data.get('partesIndice',0) == dados.get('partesIndice',0);
+          getAfter(ref).data.get('partesIndice',0) == dados.get('partesIndice',0) &&
+          getAfter(ref).data.get('cnpj','') == dados.get('cnpj','');
       }
       allow read: if membro();
       allow create, update: if admin() && request.resource.data.uid == request.auth.uid &&
         request.resource.data.autor == perfilAtual().nome && request.resource.data.at == request.time &&
-        textoObrigatorio(request.resource.data.nome,80) && request.resource.data.partes is int &&
+        textoObrigatorio(request.resource.data.nome,80) &&
+        request.resource.data.get('cnpj','').matches('^([A-Z0-9]{12}[0-9]{2})?$') &&
+        request.resource.data.partes is int &&
         request.resource.data.partes > 0 && request.resource.data.total is int &&
         request.resource.data.total > 0 && request.resource.data.get('partesIndice',0) is int &&
         request.resource.data.get('partesIndice',0) >= 0 && versaoNova(request.resource.data);

@@ -104,7 +104,7 @@ function renderFichaTcl(ficha,externo=null){
   const capaIsbn = ficha.isbnValidado?'https://covers.openlibrary.org/b/isbn/'+ficha.isbnValidado+'-M.jpg?default=false':'';
   definirCapaTcl(ficha,[produto?.capa,...(externo?.capas||[]),externo?.capa,capaIsbn]);
 
-  document.getElementById('tcl-unidade-ficha-titulo').textContent = unidade?.nome||'Dados da unidade';
+  document.getElementById('tcl-unidade-ficha-titulo').textContent = unidade?rotuloUnidadeCatalogo(unidade):'Dados da unidade';
   textoOpcionalTcl('tcl-disponibilidade-ficha',produto?'':ficha.disponibilidade);
   const operacao = document.getElementById('tcl-dados-unidade');
   operacao.hidden = !produto;
@@ -154,10 +154,13 @@ async function abrirFichaTcl(produto,codigoDigitado=''){
   aviso.hidden = true;
   aviso.textContent = '';
   document.getElementById('tcl-sinopse').open = true;
-  const outras = document.getElementById('tcl-outras');
-  outras.hidden = !isbn && !produto?.codigo || !unidadesCatalogo.some(u=>u.id!==unidade?.id);
-  outras.disabled = false;
+  const estoque = document.getElementById('tcl-estoque');
+  estoque.open = false;
+  estoque.hidden = (!isbn && !produto?.codigo) || !unidadesCatalogo.length;
   document.getElementById('tcl-outras-resultado').hidden = true;
+  document.getElementById('tcl-estoque-status').textContent = '';
+  document.getElementById('tcl-estoque-tentar').hidden = true;
+  registrarConsultaBibliografiaTcl(isbn);
   renderFichaTcl(ficha);
   statusFichaTcl('');
   if(!modal.open)modal.showModal();
@@ -194,30 +197,70 @@ async function abrirFichaTcl(produto,codigoDigitado=''){
   }
 }
 
-async function verOutrasUnidadesTcl(){
+function atalhoEstoqueTcl(event){
+  const painel = document.getElementById('tcl-estoque');
+  if(event.key!=='F7' || painel.hidden)return;
+  event.preventDefault();
+  if(!event.repeat)painel.open = !painel.open;
+}
+
+function conferirSaldoTcl(produtos,ficha,unidade){
+  const encontrados = ficha.isbnValidado?produtos.filter(p=>isbnDoProdutoTcl(p)===ficha.isbnValidado):
+    unidade.id===ficha.unidade?.id?produtoPorCodigo(produtos,ficha.produto.codigo):null;
+  if(!encontrados)return {unidade,estado:'ISBN necessário'};
+  if(!encontrados.length)return {unidade,estado:'Sem cadastro'};
+  if(encontrados.length>1)return {unidade,estado:'Cadastros múltiplos'};
+  const produto = encontrados[0];
+  return {unidade,produto,saldo:Number.isSafeInteger(produto.estoque)?produto.estoque:null};
+}
+
+function renderEstoqueUnidadesTcl(resultados,ficha){
+  const linhas = resultados.map(({unidade,produto,saldo,estado})=>{
+    const atual = unidade.id===ficha.unidade?.id;
+    const descricao = estado || (saldo==null?'Saldo não informado':saldo>0?'Disponível':'Sem estoque');
+    const data = unidade.at?.toDate?.();
+    return `<tr><th scope="row">${esc(unidade.nome)}${atual?' <small>(atual)</small>':''}
+      ${unidade.cnpj?'<small>CNPJ '+esc(formatarCnpjCatalogo(unidade.cnpj))+'</small>':''}
+      ${data?'<small>Publicado em '+esc(dataBr.format(data))+'</small>':''}</th>
+      <td>${saldo==null?'':`<strong class="${saldo>0?'tcl-tem-estoque':''}">${esc(saldo)}</strong>`}
+      <small>${esc(descricao)}</small></td><td>${esc(produto?.localizacao||'—')}</td>
+      <td>${produto?formatarPrecoTcl(produto.preco):'—'}</td></tr>`;
+  });
+  document.getElementById('tcl-estoque-unidades').innerHTML = linhas.join('');
+  document.getElementById('tcl-outras-resultado').hidden = false;
+  const comSaldo = resultados.filter(l=>l.saldo>0);
+  const copias = comSaldo.reduce((s,l)=>s+l.saldo,0);
+  document.getElementById('tcl-estoque-status').textContent = comSaldo.length?
+    copias+' exemplar(es) disponível(is) em '+comSaldo.length+' unidade(s), conforme os catálogos publicados.':
+    'Nenhum saldo positivo confirmado nos catálogos publicados.';
+  document.getElementById('tcl-estoque-tentar').hidden = !resultados.some(l=>l.estado==='Consulta indisponível');
+}
+
+async function verOutrasUnidadesTcl(tentarNovamente=false){
   const ficha = fichaTclAtual;
-  const botao = document.getElementById('tcl-outras');
-  const painel = document.getElementById('tcl-outras-resultado');
-  if(!ficha || botao.disabled)return;
-  botao.disabled = true;
-  painel.hidden = false;
-  painel.textContent = 'Consultando outras unidades…';
-  const unidades = unidadesCatalogo.filter(u=>u.id!==ficha.unidade?.id);
+  if(!ficha || ficha.consultandoEstoque)return;
+  if(ficha.estoqueUnidades && !tentarNovamente)return;
+  ficha.consultandoEstoque = true;
+  const atual = ()=>fichaTclAtual===ficha && document.getElementById('tcl-modal').open;
+  document.getElementById('tcl-estoque-status').textContent = 'Consultando os catálogos das unidades…';
+  document.getElementById('tcl-estoque-tentar').hidden = true;
+  const unidades = [...unidadesCatalogo].sort((a,b)=>Number(b.id===ficha.unidade?.id)-Number(a.id===ficha.unidade?.id));
   const resultados = [];
-  let falhas = 0;
   try{
     for(let i=0;i<unidades.length;i+=4){
-      const respostas = await Promise.allSettled(unidades.slice(i,i+4).map(async u=>{
-        const itens = await repositorioProdutos.indice(u);
-        const produtos = ficha.isbnValidado?itens.filter(p=>isbnDoProdutoTcl(p)===ficha.isbnValidado):produtoPorCodigo(itens,ficha.produto.codigo);
-        return produtos.map(p=>({u,p}));
+      const bloco = await Promise.all(unidades.slice(i,i+4).map(async unidade=>{
+        if(!ficha.isbnValidado && unidade.id!==ficha.unidade?.id)return {unidade,estado:'ISBN necessário'};
+        if(!unidade.versao)return {unidade,estado:'Catálogo não publicado'};
+        try{
+          const produtos = versaoTcl===unidade.id+'/'+unidade.versao && indiceTcl?
+            indiceTcl.produtos:await repositorioProdutos.indice(unidade);
+          return conferirSaldoTcl(produtos,ficha,unidade);
+        }catch{return {unidade,estado:'Consulta indisponível'};}
       }));
-      if(fichaTclAtual!==ficha || !document.getElementById('tcl-modal').open)return;
-      for(const resposta of respostas){if(resposta.status==='fulfilled')resultados.push(...resposta.value);else falhas++;}
+      if(!atual())return;
+      resultados.push(...bloco);
     }
-    painel.innerHTML = (resultados.length?resultados.map(({u,p})=>'<article class="tcl-loja-consultada"><h4>'+esc(u.nome)+'</h4><dl class="tcl-operacao">'+
-      parDeFichaTcl('Preço de venda',formatarPrecoTcl(p.preco))+parDeFichaTcl('Estoque',p.estoque??'—')+
-      parDeFichaTcl('Localização',p.localizacao||'—')+'</dl></article>').join(''):
-      '<p>Nenhum cadastro encontrado nas outras unidades consultadas.</p>')+(falhas?'<p class="ajuda">'+falhas+' unidade(s) não responderam.</p>':'');
-  }finally{if(fichaTclAtual===ficha)botao.disabled = false;}
+    ficha.estoqueUnidades = resultados;
+    renderEstoqueUnidadesTcl(resultados,ficha);
+  }finally{ficha.consultandoEstoque = false;}
 }

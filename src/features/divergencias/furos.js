@@ -177,8 +177,10 @@ async function consultarCatalogoNoFuro(){
   try{
     const unidades = await repositorioProdutos.unidades();
     if(!atual())return;
-    document.getElementById('furo-unidades').innerHTML = unidades.map(u=>`<option value="${esc(u.nome)}"></option>`).join('');
-    const unidade = unidades.find(u=>textoDeBusca(u.nome)===nomeLoja);
+    document.getElementById('furo-unidades').innerHTML = unidades.map(u=>`<option value="${esc(rotuloUnidadeCatalogo(u,80))}"></option>`).join('');
+    const porNome = unidades.filter(u=>textoDeBusca(u.nome)===nomeLoja);
+    const unidade = unidades.find(u=>textoDeBusca(rotuloUnidadeCatalogo(u,80))===nomeLoja)||
+      (porNome.length===1?porNome[0]:null);
     if(nomeLoja && !unidade){
       estado.textContent = 'Escolha uma unidade publicada para preencher os dados do catálogo.';
       return;
@@ -210,7 +212,7 @@ async function consultarCatalogoNoFuro(){
     const distribuicao = new Set(achados.map(({u})=>u.id));
     if(achados.length===1){
       const {u,produto} = achados[0];
-      preencher('loja',u.nome);
+      preencher('loja',rotuloUnidadeCatalogo(u,80));
       preencher('localizacao',produto.localizacao);
       preencher('estoqueSistema',produto.estoque);
       estado.textContent = 'Produto encontrado. Confira os dados e informe o estoque físico.';

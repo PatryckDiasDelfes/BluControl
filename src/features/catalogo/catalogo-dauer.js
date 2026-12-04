@@ -57,11 +57,24 @@ function operarCacheTcl(modo,operar,colecao='catalogos'){
   }));
 }
 
+function cnpjDoCatalogo(valor){
+  return txt(valor).toUpperCase().replace(/[.\/\s-]/g,'');
+}
+
+function formatarCnpjCatalogo(cnpj){
+  return cnpj?cnpj.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/,'$1.$2.$3/$4-$5'):'';
+}
+
+function rotuloUnidadeCatalogo(unidade,limite=Infinity){
+  const empresa = unidade.cnpj?' · '+formatarCnpjCatalogo(unidade.cnpj):'';
+  return unidade.nome.slice(0,limite-empresa.length)+empresa;
+}
+
 const repositorioDauer = {
   colecao(){return db.collection('catalogosDauer');},
   async unidades(){
     const snap = await this.colecao().get(servidor);
-    return snap.docs.map(doc=>({id:doc.id,...doc.data()})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    return snap.docs.map(doc=>({id:doc.id,...doc.data()})).sort((a,b)=>rotuloUnidadeCatalogo(a).localeCompare(rotuloUnidadeCatalogo(b),'pt-BR'));
   },
   async produtos(unidade,guardarNoNavegador=false){
     if(!unidade?.versao)return [];
@@ -128,7 +141,7 @@ const repositorioDauer = {
     return (await cachePartesTcl.get(chave)).find(p=>p.codigo===produto.codigo)||produto;
   },
   async publicar(previa){
-    const {id,nome,anterior,produtos,resumo,arquivo} = previa;
+    const {id,nome,cnpj,anterior,produtos,resumo,arquivo} = previa;
     const versao = crypto.randomUUID();
     const ref = this.colecao().doc(id);
     const nova = ref.collection('versoes').doc(versao);
@@ -139,7 +152,7 @@ const repositorioDauer = {
     await db.runTransaction(async tx=>{
       const atual = await tx.get(ref);
       if((atual.data()?.versao||null)!==anterior)throw new Error('Outro administrador publicou esta unidade. Gere uma nova prévia.');
-      const publicacao = {nome,versao,partes:partes.length,partesIndice:indice.length,total:produtos.length,at:timestamp(),uid:ME.uid,autor:ME.nome};
+      const publicacao = {nome,...(cnpj?{cnpj}:{}),versao,partes:partes.length,partesIndice:indice.length,total:produtos.length,at:timestamp(),uid:ME.uid,autor:ME.nome};
       tx.set(nova,{...publicacao,arquivo,resumo});
       tx.set(ref,publicacao);
     });
@@ -222,7 +235,12 @@ async function gerarPreviaCatalogo(event){
   const estado = document.getElementById('catalogo-estado');
   const arquivo = document.getElementById('catalogo-arquivo').files[0];
   const nome = txt(document.getElementById('catalogo-unidade').value);
+  const cnpj = cnpjDoCatalogo(document.getElementById('catalogo-cnpj').value);
   if(!arquivo || !nome)return;
+  if(cnpj && !/^[A-Z0-9]{12}\d{2}$/.test(cnpj)){
+    estado.textContent = 'Confira o CNPJ informado.';
+    return;
+  }
   const btn = document.getElementById('catalogo-prever');
   const publicar = document.getElementById('catalogo-publicar');
   btn.disabled = publicar.disabled = true;
@@ -231,16 +249,19 @@ async function gerarPreviaCatalogo(event){
   estado.textContent = 'Lendo arquivo e comparando com a última versão da unidade…';
   const leitor = criarLeitorDauer('catalogo');
   try{
-    const id = await assinatura(nomeNormalizado(nome));
-    const ref = await repositorioDauer.colecao().doc(id).get(servidor);
-    const anterior = ref.exists?{id,...ref.data()}:null;
+    const chaveNome = nomeNormalizado(nome);
+    const homonimas = (await repositorioDauer.unidades()).filter(u=>nomeNormalizado(u.nome)===chaveNome);
+    if(!cnpj && homonimas.length>1)throw new Error('Informe o CNPJ para identificar a unidade com este nome.');
+    const anterior = cnpj?(homonimas.find(u=>u.cnpj===cnpj)||homonimas.find(u=>!u.cnpj)):homonimas[0];
+    const id = anterior?.id||await assinatura(cnpj?JSON.stringify([chaveNome,cnpj]):chaveNome);
     const [atuais,leitura] = await Promise.all([repositorioProdutos.produtos(anterior),leitor.ler(arquivo)]);
     if(document.getElementById('catalogo-arquivo').files[0]!==arquivo ||
-      txt(document.getElementById('catalogo-unidade').value)!==nome)throw new Error('Arquivo ou unidade alterados. Gere uma nova prévia.');
+      txt(document.getElementById('catalogo-unidade').value)!==nome ||
+      cnpjDoCatalogo(document.getElementById('catalogo-cnpj').value)!==cnpj)throw new Error('Arquivo ou unidade alterados. Gere uma nova prévia.');
     if(!leitura.itens.length)throw new Error('Nenhum produto válido encontrado.');
     const {produtos,resumo} = prepararCatalogo(atuais,leitura);
     if(!resumo.novos && !resumo.atualizados && !resumo.iguais)throw new Error('Nenhuma linha corresponde ao catálogo da unidade. Confira os ISBNs ou os códigos.');
-    previaCatalogo = {id,nome,origem:arquivo,anterior:anterior?.versao||null,produtos,resumo,arquivo:arquivo.name};
+    previaCatalogo = {id,nome,cnpj:cnpj||anterior?.cnpj,cnpjInformado:cnpj,origem:arquivo,anterior:anterior?.versao||null,produtos,resumo,arquivo:arquivo.name};
     const {novos,atualizados,iguais,erros,duplicados,encontrados} = resumo;
     const precificados = produtos.filter(p=>precoDeVendaDauer(p.preco)!==null).length;
     const precosNoArquivo = leitura.itens.some(p=>p.preco!=null);
@@ -286,7 +307,8 @@ async function publicarCatalogo(){
   if(!exigirPermissao('admin') || !previaCatalogo)return;
   const atual = previaCatalogo;
   if(document.getElementById('catalogo-arquivo').files[0]!==atual.origem ||
-    txt(document.getElementById('catalogo-unidade').value)!==atual.nome){toast('Gere uma nova prévia antes de publicar.');return;}
+    txt(document.getElementById('catalogo-unidade').value)!==atual.nome ||
+    cnpjDoCatalogo(document.getElementById('catalogo-cnpj').value)!==atual.cnpjInformado){toast('Gere uma nova prévia antes de publicar.');return;}
   const estado = document.getElementById('catalogo-estado');
   const btn = document.getElementById('catalogo-publicar');
   if(btn.disabled)return;
@@ -312,7 +334,7 @@ async function renderFonteDados(){
       const snap = await repositorioDauer.colecao().doc(u.id).collection('versoes').orderBy('at','desc').limit(20).get(servidor);
       return snap.docs.map(d=>({...d.data(),unidadeId:u.id,ativa:u.versao===d.id,versao:d.id}));
     }));
-    corpo.innerHTML = versoes.flat().sort((a,b)=>dataMs(b.at)-dataMs(a.at)).map(v=>`<tr><td>${esc(v.nome)}</td><td>${esc(v.arquivo)}</td><td>${esc(v.autor)}</td><td>${v.at?dataBr.format(dataMs(v.at)):'—'}</td><td>${v.total}</td><td>${v.ativa?'Ativa':`<button type="button" class="btn sec btn-sm" onclick="restaurarVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">Restaurar</button>`}</td></tr>`).join('')||'<tr><td colspan="6">Nenhuma publicação.</td></tr>';
+    corpo.innerHTML = versoes.flat().sort((a,b)=>dataMs(b.at)-dataMs(a.at)).map(v=>`<tr><td>${esc(rotuloUnidadeCatalogo(v))}</td><td>${esc(v.arquivo)}</td><td>${esc(v.autor)}</td><td>${v.at?dataBr.format(dataMs(v.at)):'—'}</td><td>${v.total}</td><td>${v.ativa?'Ativa':`<button type="button" class="btn sec btn-sm" onclick="restaurarVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">Restaurar</button>`}</td></tr>`).join('')||'<tr><td colspan="6">Nenhuma publicação.</td></tr>';
   }catch(erro){corpo.innerHTML = `<tr><td colspan="6">${esc(mensagemErro(erro))}</td></tr>`;}
 }
 
@@ -328,7 +350,7 @@ async function restaurarVersaoDauer(id,versao,botao){
     if(atual.get('versao')===versao){estado.textContent='Esta versão já está ativa.';return;}
     const produtos = await repositorioDauer.produtos({id,...alvo.data(),versao});
     if(!produtos.length || produtos.length!==alvo.get('total'))throw new Error('A versão selecionada está incompleta.');
-    await repositorioDauer.publicar({id,nome:atual.get('nome'),anterior:atual.get('versao'),produtos,
+    await repositorioDauer.publicar({id,nome:atual.get('nome'),cnpj:atual.get('cnpj'),anterior:atual.get('versao'),produtos,
       resumo:{restauradaDe:versao},arquivo:'Restauração · '+alvo.get('arquivo')});
     previaCatalogo = null;
     document.getElementById('catalogo-publicar').disabled = true;
@@ -353,7 +375,7 @@ async function abrirTcl(){
     if(rodada!==tokenUnidadesTcl || telaAtual!=='tcl')return;
     unidadesCatalogo = unidades;
     const atual = lista.value;
-    lista.innerHTML = unidadesCatalogo.map(u=>`<option value="${esc(u.id)}">${esc(u.nome)}</option>`).join('')||'<option value="">Nenhuma unidade cadastrada</option>';
+    lista.innerHTML = unidadesCatalogo.map(u=>`<option value="${esc(u.id)}">${esc(rotuloUnidadeCatalogo(u))}</option>`).join('')||'<option value="">Nenhuma unidade cadastrada</option>';
     if(unidadesCatalogo.some(u=>u.id===atual))lista.value = atual;
     carregarTcl();
   }catch(erro){
@@ -530,7 +552,7 @@ async function carregarUnidadesParaConferencia(){
   try{
     unidadesParaConferencia = await repositorioProdutos.unidades();
     select.innerHTML = '<option value="">Selecione uma unidade</option>'+unidadesParaConferencia.map(u=>
-      `<option value="${esc(u.id)}">${esc(u.nome)}</option>`).join('');
+      `<option value="${esc(u.id)}">${esc(rotuloUnidadeCatalogo(u))}</option>`).join('');
     if(unidadesParaConferencia.some(u=>u.id===atual))select.value = atual;
     estado.textContent = unidadesParaConferencia.length?'':'Nenhum catálogo publicado. Um administrador pode publicar em Configurações → Fonte de dados.';
     select.disabled = !unidadesParaConferencia.length;

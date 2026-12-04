@@ -480,9 +480,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .tcl-filtros[open] summary,.triagem-isbns[open] summary{margin-bottom:9px}
 .tcl-filtros-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));align-items:end}
 .tcl-outras-resultado:not([hidden]){margin-top:10px}
-.tcl-loja-consultada{padding:10px 0;border-top:1px solid var(--borda)}
-.tcl-loja-consultada h4{margin-bottom:7px;font-size:14px}
-.tcl-loja-consultada .tcl-operacao dd{font-size:14px}
+.tcl-estoque { border-top:1px solid var(--borda); margin-top:12px; padding-top:10px; }
+.tcl-estoque > summary { cursor:pointer; font-weight:700; }
+.tcl-estoque kbd { margin-left:6px; color:var(--muted); font-size:12px; }
+.tcl-estoque th[scope="row"] { text-align:left; }
+.tcl-estoque td small,.tcl-estoque tbody th small { display:block; font-weight:400; color:var(--muted); }
+.tcl-tem-estoque { color:var(--verde); }
+.tcl-similares-resultados .tcl-motivos { display:flex; flex-wrap:wrap; gap:4px; }
+.tcl-motivos span { border:1px solid var(--borda); border-radius:5px; padding:2px 6px; }
 #tcl-outras{margin-top:11px}
 .triagem-itens{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:6px 16px;margin-bottom:10px;max-height:255px;overflow:auto}
 .triagem-codigo{display:flex;align-items:start;gap:7px;padding:4px 2px;overflow-wrap:anywhere}
