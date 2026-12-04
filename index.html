@@ -143,12 +143,16 @@
       </section>
 
       <section id="tcl-similares" class="tcl-sugestoes" aria-labelledby="tcl-modo-ia" hidden>
+        <div class="tcl-conversa-layout">
         <div class="tcl-painel tcl-comandos">
+          <div class="tcl-chat-cabecalho"><h2>Assistente de livros</h2>
+            <button type="button" class="btn sec btn-sm" onclick="reiniciarConversaTcl()">Nova conversa</button></div>
+          <ol class="tcl-historico-ia" id="tcl-historico-ia" role="log" aria-label="Conversa com o assistente" hidden></ol>
           <form onsubmit="buscarSimilaresTcl(event)">
-            <label for="tcl-similares-busca">Livro de referência ou tema</label>
+            <label for="tcl-similares-busca">O que o leitor procura?</label>
             <div class="tcl-similares-campo">
-              <input id="tcl-similares-busca" type="search" maxlength="160" autocomplete="off" placeholder="Ex.: Duna ou ficção sobre viagem no tempo" oninput="limparSimilaresTcl()" required>
-              <button class="btn" id="tcl-similares-enviar" type="submit">Buscar alternativas</button>
+              <input id="tcl-similares-busca" type="search" maxlength="320" autocomplete="off" placeholder="Ex.: parecido com Duna, mas mais curto" required>
+              <button class="btn" id="tcl-similares-enviar" type="submit">Enviar</button>
             </div>
           </form>
           <fieldset class="tcl-filtros-alternativas">
@@ -160,12 +164,15 @@
             </div>
           </fieldset>
         </div>
+        <div class="tcl-conversa-resultados">
         <div class="tcl-cabecalho-alternativas">
           <h2>Alternativas em estoque</h2>
           <p id="tcl-ia-estado" class="tcl-ia-estado" role="status" hidden></p>
         </div>
         <p class="ajuda" role="status" id="tcl-similares-status">Digite um título, ISBN ou tema para começar.</p>
         <ul id="tcl-similares-resultados" class="tcl-similares-resultados" aria-label="Alternativas em estoque"></ul>
+        </div>
+        </div>
       </section>
     </div>
     <div id="tela-furos" class="tela">

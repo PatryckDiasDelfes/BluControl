@@ -742,3 +742,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 @media (max-width:470px) {
   .tcl-similares-campo { flex-direction:column; }
 }
+
+.tcl-conversa-layout { display:grid; grid-template-columns:minmax(270px,.85fr) minmax(0,1.3fr); align-items:start; gap:16px; }
+.tcl-chat-cabecalho { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.tcl-chat-cabecalho h2 { font-size:18px; }
+.tcl-conversa-resultados .tcl-cabecalho-alternativas { margin-top:4px; }
+.tcl-historico-ia { list-style:none; display:grid; gap:8px; max-height:320px; overflow:auto; margin-bottom:12px; }
+.tcl-historico-ia li { justify-self:start; max-width:96%; padding:9px 11px; border-radius:9px; background:var(--bg3); overflow-wrap:anywhere; }
+.tcl-historico-ia li[data-papel="atendente"] { justify-self:end; background:var(--tcl-suave); }
+.tcl-historico-ia p { margin-top:4px; white-space:pre-wrap; }
+.tcl-motivo-ia { color:var(--texto-suave); font-size:13px; line-height:1.4; }
+@media (max-width:900px) { .tcl-conversa-layout { grid-template-columns:1fr; } }
