@@ -147,12 +147,12 @@ As regras de segurança do Firestore controlam as permissões de leitura e grava
 
    | Variável | Uso |
    | --- | --- |
-   | `OPENAI_API_KEY` | Ativa a ordenação por IA em **TCL → Encontrar livros parecidos**. A busca do catálogo funciona sem a chave. |
+   | `OPENAI_API_KEY` | Ativa a ordenação por IA em **TCL → Sugestões com IA**. A busca do catálogo funciona sem a chave. |
    | `BLULIVRO_OPENAI_MODEL` | Opcional. O padrão é `gpt-4.1-mini`. |
    | `GOOGLE_BOOKS_API_KEY` | Opcional. Usa a cota do seu projeto no Google Books. |
    | `ISBNDB_API_KEY` | Opcional. Habilita a fonte ISBNdb para contas com acesso. |
 
-5. Depois de salvar as variáveis, abra **Deployments** e use **Redeploy** no ambiente correspondente. No endereço gerado, faça login, consulte um ISBN e abra **Encontrar livros parecidos**. Quando o modelo reordena as sugestões, o painel mostra **Sugestões ordenadas com IA**.
+5. Depois de salvar as variáveis, abra **Deployments** e use **Redeploy** no ambiente correspondente. No endereço gerado, faça login, consulte um ISBN e abra **Sugestões com IA**. Quando o modelo reordena as sugestões, o painel mostra **Sugestões ordenadas com IA**.
 
 ## Leitura consecutiva no TCL
 

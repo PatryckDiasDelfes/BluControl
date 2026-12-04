@@ -94,49 +94,79 @@
         <button type="button" onclick="ir('furos')"><span aria-hidden="true">↔</span><strong>Furos</strong><small>Registre diferenças de estoque e acompanhe as verificações.</small></button>
       </section>
     </div>
-    <div id="tela-tcl" class="tela">
-      <section class="card">
-        <div class="filtros-sessoes filtros-revisao tcl-busca-linha">
-          <label>Unidade <select id="tcl-unidade" onchange="carregarTcl()"></select></label>
-          <label>Buscar ou bipar código <input type="search" id="tcl-busca" placeholder="Título, autor, ISBN ou código" autocomplete="off" oninput="programarBuscaTcl()" onkeydown="localizarBipeTcl(event)"></label>
-          <button type="button" class="btn sec" id="tcl-consultar-isbn" onclick="solicitarCodigoTcl(document.getElementById('tcl-busca'))" disabled>Consultar ISBN</button>
+    <div id="tela-tcl" class="tela tcl-pagina">
+      <header class="tcl-cabecalho">
+        <div>
+          <h1>Consulta de livros</h1>
+          <p>Confira o estoque e encontre alternativas para o cliente.</p>
         </div>
-        <details class="tcl-filtros" id="tcl-filtros">
-          <summary>Filtros do catálogo</summary>
-          <div class="filtros-sessoes filtros-revisao tcl-filtros-campos">
-            <label>Autor <input type="search" id="tcl-autor" oninput="programarBuscaTcl()"></label>
-            <label>Editora <input type="search" id="tcl-editora" oninput="programarBuscaTcl()"></label>
-            <label>Sessão <select id="tcl-sessao" onchange="renderTcl()"><option value="">Todas as sessões</option></select></label>
-            <label>Gênero <input type="search" id="tcl-genero" oninput="programarBuscaTcl()"></label>
-            <label>Assunto <input type="search" id="tcl-assunto" oninput="programarBuscaTcl()"></label>
-          </div>
-          <div class="row-btn"><button class="btn sec btn-sm" type="button" onclick="limparFiltrosTcl()">Limpar filtros</button><button class="btn sec btn-sm" id="tcl-enriquecer" type="button" onclick="enriquecerResultadosTcl()">Completar dados por ISBN</button></div>
-          <p class="ajuda" id="tcl-dados-filtros" role="status">Complete gênero, assunto e sinopse por ISBN. O lote começa pelos títulos mais consultados neste navegador.</p>
-        </details>
-        <p class="ajuda" id="tcl-status" role="status"></p>
-        <div class="tbl-wrap"><table><thead><tr><th>Produto</th><th>Preço de venda</th><th>Estoque</th><th>Localização</th><th>ISBN</th></tr></thead><tbody id="tcl-resultados"></tbody></table></div>
-        <div id="pag-tcl" class="paginacao" hidden></div>
-      </section>
-      <details class="card tcl-similares" id="tcl-similares">
-        <summary>Encontrar livros parecidos</summary>
-        <form class="tcl-similares-form" onsubmit="buscarSimilaresTcl(event)">
-          <label for="tcl-similares-busca">Título, ISBN ou tema</label>
+        <label class="tcl-unidade-controle" for="tcl-unidade">Unidade do catálogo
+          <select id="tcl-unidade" onchange="carregarTcl()"></select>
+        </label>
+      </header>
+      <div class="tcl-modos" role="group" aria-label="Modo de consulta">
+        <button type="button" class="tcl-modo" id="tcl-modo-catalogo" aria-controls="tcl-catalogo" aria-pressed="true" onclick="alternarModoTcl('catalogo')">
+          <span class="tcl-modo-icone" aria-hidden="true">⌕</span>
+          <span><strong>Buscar no catálogo</strong><small>Consulte pelo título, autor ou ISBN</small></span>
+        </button>
+        <button type="button" class="tcl-modo tcl-modo-ia" id="tcl-modo-ia" aria-controls="tcl-similares" aria-pressed="false" onclick="alternarModoTcl('ia')">
+          <span class="tcl-modo-icone" aria-hidden="true">✦</span>
+          <span><strong>Sugestões com IA</strong><small>Encontre livros parecidos em estoque</small></span>
+        </button>
+      </div>
+
+      <section id="tcl-catalogo" class="tcl-painel" aria-labelledby="tcl-modo-catalogo">
+        <div class="tcl-comandos">
+          <label for="tcl-busca">Buscar ou bipar um livro</label>
           <div class="tcl-similares-campo">
-            <input id="tcl-similares-busca" type="search" maxlength="160" autocomplete="off" placeholder="Ex.: romance com viagem no tempo" oninput="limparSimilaresTcl()" required>
-            <button class="btn" id="tcl-similares-enviar" type="submit">Buscar alternativas</button>
+            <input type="search" id="tcl-busca" placeholder="Título, autor, ISBN ou código" autocomplete="off" oninput="programarBuscaTcl()" onkeydown="localizarBipeTcl(event)">
+            <button type="button" class="btn" id="tcl-consultar-isbn" onclick="solicitarCodigoTcl(document.getElementById('tcl-busca'))" disabled>Consultar ISBN</button>
           </div>
-        </form>
-        <fieldset class="tcl-filtros-alternativas">
-          <legend>Filtrar alternativas</legend>
-          <div>
-            <label><input type="checkbox" id="tcl-similares-autor" onchange="atualizarFiltrosSimilaresTcl()" disabled> Mesmo autor</label>
-            <label><input type="checkbox" id="tcl-similares-tema" onchange="atualizarFiltrosSimilaresTcl()"> Mesmo tema</label>
-            <label for="tcl-similares-preco">Até R$ <input type="text" id="tcl-similares-preco" inputmode="decimal" maxlength="20" placeholder="Ex.: 59,90" oninput="atualizarFiltrosSimilaresTcl()"></label>
-          </div>
-        </fieldset>
-        <p class="ajuda" role="status" id="tcl-similares-status"></p>
+          <details class="tcl-filtros" id="tcl-filtros">
+            <summary>Filtros do catálogo</summary>
+            <div class="filtros-sessoes filtros-revisao tcl-filtros-campos">
+              <label>Autor <input type="search" id="tcl-autor" oninput="programarBuscaTcl()"></label>
+              <label>Editora <input type="search" id="tcl-editora" oninput="programarBuscaTcl()"></label>
+              <label>Sessão <select id="tcl-sessao" onchange="renderTcl()"><option value="">Todas as sessões</option></select></label>
+              <label>Gênero <input type="search" id="tcl-genero" oninput="programarBuscaTcl()"></label>
+              <label>Assunto <input type="search" id="tcl-assunto" oninput="programarBuscaTcl()"></label>
+            </div>
+            <div class="row-btn"><button class="btn sec btn-sm" type="button" onclick="limparFiltrosTcl()">Limpar filtros</button><button class="btn sec btn-sm" id="tcl-enriquecer" type="button" onclick="enriquecerResultadosTcl()">Completar dados por ISBN</button></div>
+            <p class="ajuda" id="tcl-dados-filtros" role="status">Complete gênero, assunto e sinopse por ISBN. O lote começa pelos títulos mais consultados neste navegador.</p>
+          </details>
+        </div>
+        <div class="tcl-catalogo-resultados">
+          <p class="ajuda" id="tcl-status" role="status"></p>
+          <div class="tbl-wrap"><table class="tcl-tabela" aria-label="Livros do catálogo"><thead><tr><th scope="col">Livro</th><th scope="col">Preço</th><th scope="col">Estoque</th><th scope="col">Localização</th><th scope="col">ISBN</th></tr></thead><tbody id="tcl-resultados"></tbody></table></div>
+          <div id="pag-tcl" class="paginacao" hidden></div>
+        </div>
+      </section>
+
+      <section id="tcl-similares" class="tcl-sugestoes" aria-labelledby="tcl-modo-ia" hidden>
+        <div class="tcl-painel tcl-comandos">
+          <form onsubmit="buscarSimilaresTcl(event)">
+            <label for="tcl-similares-busca">Livro de referência ou tema</label>
+            <div class="tcl-similares-campo">
+              <input id="tcl-similares-busca" type="search" maxlength="160" autocomplete="off" placeholder="Ex.: Duna ou ficção sobre viagem no tempo" oninput="limparSimilaresTcl()" required>
+              <button class="btn" id="tcl-similares-enviar" type="submit">Buscar alternativas</button>
+            </div>
+          </form>
+          <fieldset class="tcl-filtros-alternativas">
+            <legend>Refinar alternativas</legend>
+            <div>
+              <label><input type="checkbox" id="tcl-similares-autor" onchange="atualizarFiltrosSimilaresTcl()" disabled> Mesmo autor</label>
+              <label><input type="checkbox" id="tcl-similares-tema" onchange="atualizarFiltrosSimilaresTcl()"> Mesmo tema</label>
+              <label for="tcl-similares-preco">Até R$ <input type="text" id="tcl-similares-preco" inputmode="decimal" maxlength="20" placeholder="Ex.: 59,90" oninput="atualizarFiltrosSimilaresTcl()"></label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="tcl-cabecalho-alternativas">
+          <h2>Alternativas em estoque</h2>
+          <p id="tcl-ia-estado" class="tcl-ia-estado" role="status" hidden></p>
+        </div>
+        <p class="ajuda" role="status" id="tcl-similares-status">Digite um título, ISBN ou tema para começar.</p>
         <ul id="tcl-similares-resultados" class="tcl-similares-resultados" aria-label="Alternativas em estoque"></ul>
-      </details>
+      </section>
     </div>
     <div id="tela-furos" class="tela">
       <section class="card">
@@ -643,20 +673,20 @@
       <p id="tcl-disponibilidade-ficha" hidden></p>
       <dl id="tcl-dados-unidade" class="tcl-operacao"></dl>
       <div class="row-btn">
-        <button type="button" class="btn sec btn-sm" id="tcl-botao-similares" onclick="sugerirAPartirDaFichaTcl()" hidden>Ver livros parecidos</button>
+        <button type="button" class="btn sec btn-sm" id="tcl-botao-similares" onclick="sugerirAPartirDaFichaTcl()" hidden><span aria-hidden="true">✦</span> Sugestões com IA</button>
       </div>
-      <details id="tcl-estoque" class="tcl-estoque" ontoggle="if(this.open)verOutrasUnidadesTcl()" hidden>
-        <summary>Detalhar estoque por unidade <kbd>F7</kbd></summary>
-        <p class="ajuda" id="tcl-estoque-status" role="status"></p>
-        <div class="tbl-wrap" id="tcl-outras-resultado" hidden>
-          <table aria-label="Estoque da edição nos catálogos por unidade">
-            <thead><tr><th scope="col">Unidade</th><th scope="col">Estoque</th><th scope="col">Localização</th><th scope="col">Preço</th></tr></thead>
-            <tbody id="tcl-estoque-unidades"></tbody>
-          </table>
-        </div>
-        <button type="button" class="btn sec btn-sm" id="tcl-estoque-tentar" onclick="verOutrasUnidadesTcl(true)" hidden>Tentar novamente</button>
-      </details>
     </section>
+    <details id="tcl-estoque" class="tcl-estoque" ontoggle="if(this.open)verOutrasUnidadesTcl()" hidden>
+      <summary>Detalhar estoque por unidade <kbd>F7</kbd></summary>
+      <p class="ajuda" id="tcl-estoque-status" role="status"></p>
+      <div class="tbl-wrap" id="tcl-outras-resultado" hidden>
+        <table aria-label="Estoque da edição nos catálogos por unidade">
+          <thead><tr><th scope="col">Unidade</th><th scope="col">Estoque</th><th scope="col">Localização</th><th scope="col">Preço</th></tr></thead>
+          <tbody id="tcl-estoque-unidades"></tbody>
+        </table>
+      </div>
+      <button type="button" class="btn sec btn-sm" id="tcl-estoque-tentar" onclick="verOutrasUnidadesTcl(true)" hidden>Tentar novamente</button>
+    </details>
     <section class="tcl-edicao-ficha" id="tcl-edicao-detalhes" aria-label="Detalhes bibliográficos" hidden>
       <dl class="tcl-detalhes" id="tcl-ficha"></dl>
       <details class="tcl-sinopse" id="tcl-sinopse" hidden><summary>Sinopse</summary><p id="tcl-sinopse-texto"></p></details>

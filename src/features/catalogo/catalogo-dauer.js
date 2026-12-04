@@ -465,6 +465,23 @@ function programarBuscaTcl(){
   timerBuscaTcl = setTimeout(renderTcl,110);
 }
 
+function alternarModoTcl(modo){
+  const ia = modo==='ia';
+  document.getElementById('tcl-catalogo').hidden = ia;
+  document.getElementById('tcl-similares').hidden = !ia;
+  document.getElementById('tcl-modo-catalogo').setAttribute('aria-pressed',String(!ia));
+  document.getElementById('tcl-modo-ia').setAttribute('aria-pressed',String(ia));
+  document.getElementById(ia?'tcl-similares-busca':'tcl-busca').focus({preventScroll:true});
+}
+
+function abrirAlternativasDaBuscaTcl(){
+  alternarModoTcl('ia');
+  const consulta = document.getElementById('tcl-busca').value.trim();
+  if(consulta.length<2)return;
+  document.getElementById('tcl-similares-busca').value = consulta;
+  buscarSimilaresTcl();
+}
+
 function renderTcl(){
   clearTimeout(timerBuscaTcl);
   if(!indiceTcl || telaAtual!=='tcl')return;
@@ -477,7 +494,20 @@ function renderTcl(){
   const itens = filtrarDetalhesTcl(itensBase,filtros);
   document.getElementById('tcl-status').textContent = itens.length?(itens.length===1?'1 produto encontrado.':itens.length.toLocaleString('pt-BR')+' produtos encontrados.'):'Nenhum produto encontrado.';
   document.getElementById('tcl-resultados').innerHTML = paginar('pag-tcl',itens,50,JSON.stringify([versaoTcl,q,filtros]))
-    .map(p=>`<tr><td><button class="btn sec btn-sm" type="button" onclick="mostrarProdutoTcl(${arg(p.codigo)})">${esc(p.titulo)}</button></td><td>${formatarPrecoTcl(p.preco)}</td><td>${esc(p.estoque??'—')}</td><td>${esc(p.localizacao||'—')}</td><td>${esc(p.isbn||'—')}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhum produto para esta busca.</td></tr>';
+    .map(p=>{
+      const autor = p.autor||bibliografiaTcl.get(isbnDoProdutoTcl(p))?.autor;
+      const estoque = p.estoque==null?'—':p.estoque;
+      const saldo = Number(p.estoque)>0?'disponivel':p.estoque==null?'desconhecido':'zerado';
+      return `<tr>
+        <td><button class="tcl-livro-link" type="button" onclick="mostrarProdutoTcl(${arg(p.codigo)})">${esc(p.titulo)}</button>
+          ${autor?'<small class="tcl-autor-linha">'+esc(autor)+'</small>':''}</td>
+        <td data-rotulo="Preço" class="tcl-preco-linha">${formatarPrecoTcl(p.preco)}</td>
+        <td data-rotulo="Estoque"><span class="tcl-saldo" data-saldo="${saldo}">${esc(estoque)}</span></td>
+        <td data-rotulo="Localização">${esc(p.localizacao||'—')}</td>
+        <td data-rotulo="ISBN"><code>${esc(isbnDoProdutoTcl(p)||p.isbn||'—')}</code></td>
+      </tr>`;
+    }).join('')||'<tr class="tcl-sem-resultado"><td colspan="5">Nenhum produto corresponde à busca. '+
+      '<button type="button" class="tcl-livro-link" onclick="abrirAlternativasDaBuscaTcl()">Buscar alternativas com IA</button></td></tr>';
 }
 
 function localizarBipeTcl(event){

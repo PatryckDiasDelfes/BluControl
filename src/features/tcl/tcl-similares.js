@@ -94,22 +94,33 @@ let consultaSimilaresTcl;
 let resultadosSimilaresTcl;
 let proximoEnriquecimentoSimilaresTcl = 0;
 
+function mostrarEstadoIaTcl(texto='',estado='catalogo'){
+  const indicador = document.getElementById('tcl-ia-estado');
+  indicador.textContent = texto;
+  indicador.hidden = !texto;
+  indicador.dataset.estado = estado;
+}
+
 function limparSimilaresTcl(){
   consultaSimilaresTcl?.abort();
   resultadosSimilaresTcl = null;
   document.getElementById('tcl-similares-autor').disabled = true;
   document.getElementById('tcl-similares-preco').removeAttribute('aria-invalid');
   document.getElementById('tcl-similares-resultados').replaceChildren();
-  document.getElementById('tcl-similares-status').textContent = '';
+  document.getElementById('tcl-similares-status').textContent = 'Digite um título, ISBN ou tema para começar.';
+  mostrarEstadoIaTcl();
   document.getElementById('tcl-similares-enviar').disabled = false;
 }
 
 function mostrarSimilaresTcl(resultados){
   const html = resultados.slice(0,8).map(({produto,motivos,sinais})=>
-    `<li><div><button class="btn sec btn-sm" type="button" onclick="mostrarProdutoTcl(${arg(produto.codigo)})">${esc(produto.titulo)}</button>
-      ${sinais.autor?'<small>'+esc(sinais.autor)+'</small>':''}
-      <small class="tcl-motivos">${motivos.map(motivo=>'<span>'+esc(motivo)+'</span>').join('')}</small></div>
-      <span>${esc(produto.estoque)} em estoque · ${formatarPrecoTcl(produto.preco)}</span></li>`
+    `<li class="tcl-alternativa">
+      <header><button class="tcl-livro-link" type="button" onclick="mostrarProdutoTcl(${arg(produto.codigo)})">${esc(produto.titulo)}</button>
+        ${sinais.autor?'<small>'+esc(sinais.autor)+'</small>':''}</header>
+      <div class="tcl-motivos">${motivos.map(motivo=>'<span>'+esc(motivo)+'</span>').join('')}</div>
+      <footer><strong>${formatarPrecoTcl(produto.preco)}</strong>
+        <span class="tcl-saldo" data-saldo="disponivel">${esc(produto.estoque)} em estoque</span></footer>
+    </li>`
   ).join('');
   document.getElementById('tcl-similares-resultados').innerHTML = html;
 }
@@ -157,11 +168,8 @@ function sugerirAPartirDaFichaTcl(){
   const sinais = sinaisSimilaresTcl(ficha.produto,ficha.bibliografia);
   if(!sinais.titulo)return;
   document.getElementById('tcl-modal').close();
-  const painel = document.getElementById('tcl-similares');
-  painel.open = true;
-  const campo = document.getElementById('tcl-similares-busca');
-  campo.value = sinais.titulo;
-  campo.focus();
+  alternarModoTcl('ia');
+  document.getElementById('tcl-similares-busca').value = sinais.titulo;
   buscarSimilaresTcl(null,{codigo:ficha.produto?.codigo,sinais,isbn:ficha.isbnValidado});
 }
 
@@ -234,9 +242,13 @@ async function buscarSimilaresTcl(event,referencia){
       exibirResultadosSimilaresTcl(locais,referencia,'Sugestões do catálogo da unidade.');
     }
     const candidatos = selecionarSimilaresTcl(locais,24);
-    if(candidatos.length<2)return;
+    if(candidatos.length<2){
+      if(candidatos.length)mostrarEstadoIaTcl('Busca no catálogo · a IA reordena a partir de duas alternativas');
+      return;
+    }
     const token = await usuario.getIdToken();
     if(!atual() || auth.currentUser?.uid!==usuario.uid)return;
+    mostrarEstadoIaTcl('Ordenando sugestões com IA…','carregando');
     const resposta = await fetch('/api/similares',{
       method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},cache:'no-store',
       signal:AbortSignal.any([controle.signal,AbortSignal.timeout(12000)]),
@@ -245,15 +257,20 @@ async function buscarSimilaresTcl(event,referencia){
         assuntos:sinais.assuntos.slice(0,180),sinopse:sinais.sinopse.slice(0,380)
       }))})
     });
-    if(!resposta.ok || !atual())return;
+    if(!atual())return;
+    if(!resposta.ok){mostrarEstadoIaTcl('Busca no catálogo · IA indisponível nesta consulta');return;}
     const dados = await resposta.json();
-    if(!atual() || dados.origem!=='ia' || !Array.isArray(dados.indices))return;
+    if(!atual())return;
+    if(dados.origem==='catalogo'){mostrarEstadoIaTcl('Busca no catálogo · IA ainda não configurada');return;}
+    if(dados.origem!=='ia' || !Array.isArray(dados.indices))throw new Error('Resposta de IA inválida');
     const ordenados = dados.indices.filter(i=>Number.isInteger(i)).map(i=>candidatos[i]).filter(Boolean);
-    if(!ordenados.length)return;
-    exibirResultadosSimilaresTcl(locais,referencia,'Sugestões ordenadas com IA · itens com estoque na unidade.',ordenados);
+    if(!ordenados.length){mostrarEstadoIaTcl('Busca no catálogo · nenhuma opção selecionada pela IA');return;}
+    mostrarEstadoIaTcl('Sugestões ordenadas com IA','ativo');
+    exibirResultadosSimilaresTcl(locais,referencia,(ordenados.length===1?'1 alternativa encontrada.':ordenados.length+' alternativas encontradas.'),ordenados);
   }catch{
-    if(atual() && !resultadosSimilaresTcl){
-      estado.textContent = 'Não foi possível buscar alternativas. Tente novamente.';
+    if(atual()){
+      if(resultadosSimilaresTcl)mostrarEstadoIaTcl('Busca no catálogo · IA indisponível nesta consulta');
+      else estado.textContent = 'Não foi possível buscar alternativas. Tente novamente.';
     }
   }finally{
     if(consultaSimilaresTcl===controle)botao.disabled = false;

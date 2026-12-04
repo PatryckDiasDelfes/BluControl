@@ -231,7 +231,7 @@ function renderEstoqueUnidadesTcl(resultados,ficha){
   const comSaldo = resultados.filter(l=>l.saldo>0);
   const copias = comSaldo.reduce((s,l)=>s+l.saldo,0);
   document.getElementById('tcl-estoque-status').textContent = comSaldo.length?
-    copias+' exemplar(es) disponível(is) em '+comSaldo.length+' unidade(s), conforme os catálogos publicados.':
+    `${copias} ${copias===1?'exemplar disponível':'exemplares disponíveis'} em ${comSaldo.length} ${comSaldo.length===1?'unidade':'unidades'}, conforme os catálogos publicados.`:
     'Nenhum saldo positivo confirmado nos catálogos publicados.';
   document.getElementById('tcl-estoque-tentar').hidden = !resultados.some(l=>l.estado==='Consulta indisponível');
 }
