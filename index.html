@@ -198,7 +198,7 @@
           <button class="btn sec" type="button" onclick="atualizarFuros()">Atualizar registros</button>
         </div>
         <div class="filtros-sessoes filtros-revisao furos-filtros">
-          <label>Busca <input type="search" id="furos-busca" placeholder="Produto, código, loja ou responsável" oninput="renderFuros()"></label>
+          <label>Busca <input type="search" id="furos-busca" placeholder="Produto, código, loja ou responsável" oninput="programarBuscaFuros()"></label>
           <label>Unidade <select id="furos-unidade" onchange="renderFuros()"></select></label>
           <label>Responsável <select id="furos-responsavel" onchange="renderFuros()"></select></label>
           <label>Prazo <select id="furos-prazo" onchange="renderFuros()"><option value="">Todos os prazos</option><option value="atrasado">Em atraso</option><option value="hoje">Vence hoje</option><option value="futuro">A vencer</option></select></label>
@@ -213,15 +213,17 @@
     <div id="tela-fonte" class="tela">
       <section class="card configuracoes">
         <h2>Catálogo Dauer</h2>
+        <div id="catalogo-editor-origem"><div id="catalogo-editor">
         <form onsubmit="gerarPreviaCatalogo(event)">
           <div class="form-group"><label for="catalogo-unidade">Unidade</label><input type="text" id="catalogo-unidade" maxlength="80" required oninput="invalidarPreviaCatalogo()"></div>
           <div class="form-group"><label for="catalogo-cnpj">CNPJ da unidade (opcional)</label><input type="text" id="catalogo-cnpj" maxlength="18" autocomplete="off" oninput="invalidarPreviaCatalogo()"></div>
           <div class="form-group"><label for="catalogo-arquivo">Arquivo do Dauer</label><input type="file" id="catalogo-arquivo" accept=".xls,.xlsx,.xlsm,.xml" required onchange="invalidarPreviaCatalogo()"></div>
-          <p class="ajuda">Para completar produtos da unidade, importe uma planilha com ISBN e Preço de venda ou URL da capa.</p>
+          <p class="ajuda" id="catalogo-dica-complemento">Para completar produtos da unidade, importe uma planilha com ISBN e Preço de venda ou URL da capa.</p>
           <div class="row-btn"><button class="btn sec" id="catalogo-prever" type="submit">Gerar prévia</button><button class="btn" id="catalogo-publicar" type="button" onclick="publicarCatalogo()" disabled>Publicar catálogo</button></div>
         </form>
         <p id="catalogo-estado" class="ajuda" role="status"></p>
         <div id="catalogo-amostra" hidden></div>
+        </div></div>
       </section>
       <section class="card configuracoes"><h2>Integração SQL</h2><p>Sem conexão configurada. O TCL usa as publicações do Dauer.</p></section>
       <section class="card"><h2>Histórico de importações</h2><p id="catalogo-historico-estado" class="ajuda" role="status"></p><div class="tbl-wrap"><table><thead><tr><th>Unidade</th><th>Arquivo</th><th>Responsável</th><th>Data</th><th>Total</th><th>Versão</th></tr></thead><tbody id="historico-catalogo"></tbody></table></div></section>
@@ -658,6 +660,13 @@
 </main>
 </div>
 
+<dialog id="modal-migrar-catalogo" class="modal modal-ferramenta" aria-labelledby="catalogo-migracao-titulo" oncancel="event.preventDefault();fecharMigracaoDauer()">
+  <div class="modal-header"><h2 id="catalogo-migracao-titulo">Substituir base em uso</h2><button type="button" class="btn-x" aria-label="Fechar" onclick="fecharMigracaoDauer()">×</button></div>
+  <div class="modal-body">
+    <p class="ajuda">Selecione o relatório completo da mesma unidade. Os produtos ausentes do novo arquivo sairão do catálogo ativo. As conferências já importadas conservam suas seções e seus bipes.</p>
+    <div id="catalogo-migracao-editor"></div>
+  </div>
+</dialog>
 <dialog id="modal-editar-lista" class="modal modal-ferramenta" aria-labelledby="editar-lista-titulo">
   <form onsubmit="renomearLista(event)">
     <div class="modal-header"><h3 id="editar-lista-titulo">Editar lista</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></div>

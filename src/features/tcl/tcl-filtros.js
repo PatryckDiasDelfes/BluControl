@@ -5,7 +5,7 @@ const camposFiltroTcl = ['autor','editora','sessao','genero','assunto'];
 function recuperarBibliografiaTcl(){
   recuperacaoBibliografia ||= operarCacheTcl('readonly',store=>store.getAll(),'bibliografia').then(itens=>{
     for(const item of itens)if(!bibliografiaTcl.has(item.isbn))bibliografiaTcl.set(item.isbn,item);
-    if(indiceTcl){indiceTcl.grafias = null;indiceTcl.ultimaGrafia = null;}
+    if(indiceTcl){indiceTcl.preparacaoGrafias = null;indiceTcl.grafias = null;indiceTcl.ultimaGrafia = null;}
     renderTcl();
   }).catch(()=>{});
   return recuperacaoBibliografia;
@@ -25,7 +25,7 @@ function guardarBibliografiaTcl(isbn,livro){
   }
   gravarBibliografiaTcl(registro);
   if(indiceTcl && registro.autor!==anterior.autor){
-    indiceTcl.grafias = null;
+    indiceTcl.preparacaoGrafias = null;indiceTcl.grafias = null;
     indiceTcl.ultimaGrafia = null;
   }
 }

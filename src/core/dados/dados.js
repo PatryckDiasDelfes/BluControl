@@ -108,6 +108,19 @@ function* separarDocumentos(linhas){
   if(parte.length)yield {dados:'['+parte.join(',')+']',tamanho:bytes-1,quantidade:parte.length};
 }
 
+async function serializarPartesCatalogo(itens){
+  const partes = [];
+  let limite = performance.now()+8;
+  for(const parte of separarDocumentos(itens)){
+    partes.push(parte);
+    if(performance.now()>=limite){
+      await new Promise(resolver=>setTimeout(resolver,0));
+      limite = performance.now()+8;
+    }
+  }
+  return partes;
+}
+
 async function gravarPartes(ref,versao,partes){
   // O tamanho das partes mantém cada requisição abaixo do limite do Firestore.
   for(let inicio=0;inicio<partes.length;inicio+=20){
@@ -125,7 +138,16 @@ async function lerPartes(ref,versao,esperadas){
   if(partes.length!==esperadas || partes.some((p,i)=>p.indice!==i)){
     throw new Error('Os dados salvos estão incompletos. Atualize a página e tente novamente.');
   }
-  return partes.flatMap(parte=>JSON.parse(parte.dados));
+  const linhas = [];
+  let limite = performance.now()+8;
+  for(const parte of partes){
+    for(const linha of JSON.parse(parte.dados))linhas.push(linha);
+    if(performance.now()>=limite){
+      await new Promise(resolver=>setTimeout(resolver,0));
+      limite = performance.now()+8;
+    }
+  }
+  return linhas;
 }
 
 async function gravarPartesDaImportacao(lista,preparados,revisaoEsperada){

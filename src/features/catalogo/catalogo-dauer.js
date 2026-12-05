@@ -1,5 +1,6 @@
 let unidadesCatalogo = [];
 let previaCatalogo;
+let migracaoDauer;
 let indiceTcl;
 let versaoTcl;
 let tokenTcl = 0;
@@ -145,10 +146,10 @@ const repositorioDauer = {
     const versao = crypto.randomUUID();
     const ref = this.colecao().doc(id);
     const nova = ref.collection('versoes').doc(versao);
-    const partes = Array.from(separarDocumentos(produtos));
-    const indice = Array.from(separarDocumentos(registrosDoIndiceTcl(produtos,partes)),parte=>parte.dados);
+    const partes = await serializarPartesCatalogo(produtos);
+    const indice = await serializarPartesCatalogo(registrosDoIndiceTcl(produtos,partes));
     await Promise.all([gravarPartes(nova.collection('partes'),versao,partes.map(parte=>parte.dados)),
-      gravarPartes(nova.collection('indiceTcl'),versao,indice)]);
+      gravarPartes(nova.collection('indiceTcl'),versao,indice.map(parte=>parte.dados))]);
     await db.runTransaction(async tx=>{
       const atual = await tx.get(ref);
       if((atual.data()?.versao||null)!==anterior)throw new Error('Outro administrador publicou esta unidade. Gere uma nova prévia.');
@@ -160,11 +161,17 @@ const repositorioDauer = {
 };
 const repositorioProdutos = repositorioDauer;
 
-function prepararCatalogo(anterior,leitura){
+async function prepararCatalogo(anterior,leitura,substituir=false){
   const novos = new Map();
   const precosConflitantes = new Set();
   let duplicados = 0;
-  for(const produto of leitura.itens){
+  let limite = performance.now()+8;
+  async function cederTela(){
+    await new Promise(resolver=>setTimeout(resolver,0));
+    limite = performance.now()+8;
+  }
+  for(const [i,produto] of leitura.itens.entries()){
+    if(i%256===0 && performance.now()>=limite)await cederTela();
     const atual = novos.get(produto.codigo);
     if(atual || produto.repetido)duplicados++;
     if(atual){
@@ -187,7 +194,7 @@ function prepararCatalogo(anterior,leitura){
     }
     novos.set(produto.codigo,{...campos,locais});
   }
-  const porCodigo = new Map(anterior.map(produto=>[produto.codigo,produto]));
+  const porCodigo = new Map();
   const aliases = new Map();
   const chaves = produto=>[...new Set([produto.codigo,produto.isbn,produto.codigoBarras,produto.codigoInterno,
     /^\d{9}[\dX]$/.test(codigoNormalizado(produto.isbn))?isbnCanonico(produto.isbn):''].map(codigoNormalizado).filter(Boolean))];
@@ -197,10 +204,17 @@ function prepararCatalogo(anterior,leitura){
       aliases.get(alias).add(produto.codigo);
     }
   }
-  for(const produto of anterior)indexar(produto);
+  for(const [i,produto] of anterior.entries()){
+    if(i%256===0 && performance.now()>=limite)await cederTela();
+    porCodigo.set(produto.codigo,produto);
+    indexar(produto);
+  }
   const processados = new Set();
+  const substitutos = [];
   const resumo = {encontrados:novos.size,novos:0,atualizados:0,iguais:0,erros:leitura.erros+precosConflitantes.size,duplicados};
+  let lidos = 0;
   for(const [codigo,{locais,...importado}] of novos){
+    if(lidos++%256===0 && performance.now()>=limite)await cederTela();
     if(precosConflitantes.has(codigo))delete importado.preco;
     if(!importado.titulo && importado.preco==null && !importado.capa)continue;
     if(locais.size){
@@ -213,6 +227,7 @@ function prepararCatalogo(anterior,leitura){
     if(processados.has(chave)){resumo.duplicados++;continue;}
     processados.add(chave);
     const antigo = porCodigo.get(chave);
+    if(substituir && (!importado.titulo || !Number.isSafeInteger(importado.estoque))){resumo.erros++;continue;}
     if(!antigo && !importado.titulo){resumo.erros++;continue;}
     const atualizado = importado.titulo?{...antigo,...importado,codigo:chave}:{...antigo,
       ...(importado.preco!=null?{preco:importado.preco}:{}),...(importado.capa?{capa:importado.capa}:{})};
@@ -224,7 +239,12 @@ function prepararCatalogo(anterior,leitura){
     else if(Object.entries(atualizado).some(([k,v])=>k==='distribuicao'?JSON.stringify(antigo[k])!==JSON.stringify(v):antigo[k]!==v))resumo.atualizados++;
     else resumo.iguais++;
     porCodigo.set(chave,atualizado);
+    if(substituir)substitutos.push(atualizado);
     indexar(atualizado);
+  }
+  if(substituir){
+    resumo.removidos = anterior.length-substitutos.length+resumo.novos;
+    return {produtos:substitutos,resumo};
   }
   return {produtos:[...porCodigo.values()],resumo};
 }
@@ -250,23 +270,33 @@ async function gerarPreviaCatalogo(event){
   const leitor = criarLeitorDauer('catalogo');
   try{
     const chaveNome = nomeNormalizado(nome);
-    const homonimas = (await repositorioDauer.unidades()).filter(u=>nomeNormalizado(u.nome)===chaveNome);
-    if(!cnpj && homonimas.length>1)throw new Error('Informe o CNPJ para identificar a unidade com este nome.');
-    const anterior = cnpj?(homonimas.find(u=>u.cnpj===cnpj)||homonimas.find(u=>!u.cnpj)):homonimas[0];
+    let anterior;
+    if(migracaoDauer){
+      const atual = await repositorioDauer.colecao().doc(migracaoDauer.id).get(servidor);
+      if(atual.get('versao')!==migracaoDauer.versao)throw new Error('A base ativa mudou. Feche o modal e reabra a migração.');
+      anterior = {id:atual.id,...atual.data()};
+    }else{
+      const homonimas = (await repositorioDauer.unidades()).filter(u=>nomeNormalizado(u.nome)===chaveNome);
+      if(!cnpj && homonimas.length>1)throw new Error('Informe o CNPJ para identificar a unidade com este nome.');
+      anterior = cnpj?(homonimas.find(u=>u.cnpj===cnpj)||homonimas.find(u=>!u.cnpj)):homonimas[0];
+    }
     const id = anterior?.id||await assinatura(cnpj?JSON.stringify([chaveNome,cnpj]):chaveNome);
     const [atuais,leitura] = await Promise.all([repositorioProdutos.produtos(anterior),leitor.ler(arquivo)]);
+    if(!leitura.itens.length)throw new Error('Nenhum produto válido encontrado.');
+    const migracao = Boolean(migracaoDauer);
+    const {produtos,resumo} = await prepararCatalogo(atuais,leitura,migracao);
     if(document.getElementById('catalogo-arquivo').files[0]!==arquivo ||
       txt(document.getElementById('catalogo-unidade').value)!==nome ||
       cnpjDoCatalogo(document.getElementById('catalogo-cnpj').value)!==cnpj)throw new Error('Arquivo ou unidade alterados. Gere uma nova prévia.');
-    if(!leitura.itens.length)throw new Error('Nenhum produto válido encontrado.');
-    const {produtos,resumo} = prepararCatalogo(atuais,leitura);
+    if(migracao && !produtos.length)throw new Error('Selecione o relatório completo, com títulos e saldos.');
     if(!resumo.novos && !resumo.atualizados && !resumo.iguais)throw new Error('Nenhuma linha corresponde ao catálogo da unidade. Confira os ISBNs ou os códigos.');
-    previaCatalogo = {id,nome,cnpj:cnpj||anterior?.cnpj,cnpjInformado:cnpj,origem:arquivo,anterior:anterior?.versao||null,produtos,resumo,arquivo:arquivo.name};
+    previaCatalogo = {id,nome,cnpj:cnpj||anterior?.cnpj,cnpjInformado:cnpj,origem:arquivo,migracao,anterior:anterior?.versao||null,produtos,resumo,arquivo:arquivo.name};
     const {novos,atualizados,iguais,erros,duplicados,encontrados} = resumo;
     const precificados = produtos.filter(p=>precoDeVendaDauer(p.preco)!==null).length;
     const precosNoArquivo = leitura.itens.some(p=>p.preco!=null);
     estado.textContent = `${nome} · ${encontrados} produtos únicos · ${novos} novos · ${atualizados} atualizados · ${iguais} iguais · ${erros} inconsistência(s) · ${duplicados} repetição(ões) · ${precificados} com preço de venda no catálogo.`+
-      (precosNoArquivo?'':' Nenhum preço de venda encontrado neste arquivo.');
+      (precosNoArquivo?'':' Nenhum preço de venda encontrado neste arquivo.')+
+      (migracao?' Produtos da versão anterior que sairão do catálogo ativo: '+resumo.removidos+'.':'');
     renderAmostraCatalogo(atuais,produtos);
     publicar.disabled = false;
   }catch(erro){estado.textContent = mensagemErro(erro);}
@@ -312,6 +342,8 @@ async function publicarCatalogo(){
   const estado = document.getElementById('catalogo-estado');
   const btn = document.getElementById('catalogo-publicar');
   if(btn.disabled)return;
+  if(atual.migracao && (atual.resumo.removidos || atual.resumo.erros) &&
+    !confirm('Publicar a substituta com '+atual.resumo.removidos+' produto(s) a retirar e '+atual.resumo.erros+' inconsistência(s) no arquivo?'))return;
   btn.disabled = document.getElementById('catalogo-prever').disabled = true;
   estado.textContent = 'Gravando versão e publicando catálogo…';
   try{
@@ -320,7 +352,11 @@ async function publicarCatalogo(){
     document.getElementById('catalogo-amostra').hidden = true;
     estado.textContent = 'Catálogo atualizado para '+atual.nome+'.';
     registrarAuditoria('Catálogo Dauer atualizado · '+atual.nome+' · '+atual.resumo.encontrados+' produtos.');
-    renderFonteDados();
+    if(atual.migracao){
+      fecharMigracaoDauer(true);
+      document.getElementById('catalogo-historico-estado').textContent = 'Base substituída. Agora você pode excluir a versão anterior.';
+    }
+    await renderFonteDados();
   }catch(erro){estado.textContent = mensagemErro(erro);btn.disabled=false;}
   finally{document.getElementById('catalogo-prever').disabled = false;}
 }
@@ -335,6 +371,34 @@ function prepararAtualizacaoDauer(nome,cnpj){
   arquivo.value = '';
   document.getElementById('catalogo-estado').textContent = 'Selecione o arquivo da nova base, gere a prévia e publique para esta unidade.';
   arquivo.focus();
+}
+
+function alternarEditorDauer(migrando){
+  const destino = migrando?'catalogo-migracao-editor':'catalogo-editor-origem';
+  document.getElementById(destino).append(document.getElementById('catalogo-editor'));
+  for(const id of ['catalogo-unidade','catalogo-cnpj'])document.getElementById(id).readOnly = migrando;
+  document.getElementById('catalogo-dica-complemento').hidden = migrando;
+  document.getElementById('catalogo-publicar').textContent = migrando?'Publicar substituta':'Publicar catálogo';
+}
+
+function abrirMigracaoDauer(unidade){
+  const modal = document.getElementById('modal-migrar-catalogo');
+  if(modal.open || document.getElementById('catalogo-prever').disabled)return;
+  migracaoDauer = unidade;
+  alternarEditorDauer(true);
+  prepararAtualizacaoDauer(unidade.nome,unidade.cnpj||'');
+  modal.showModal();
+  document.getElementById('catalogo-arquivo').focus();
+}
+
+function fecharMigracaoDauer(publicada=false){
+  if(!publicada && document.getElementById('catalogo-prever').disabled)return;
+  migracaoDauer = null;
+  alternarEditorDauer(false);
+  invalidarPreviaCatalogo();
+  document.getElementById('catalogo-arquivo').value = '';
+  if(!publicada)document.getElementById('catalogo-estado').textContent = '';
+  document.getElementById('modal-migrar-catalogo').close();
 }
 
 async function renderFonteDados(){
@@ -366,8 +430,7 @@ async function excluirVersaoDauer(id,versao,botao){
     const atual = await unidade.get(servidor);
     if(atual.get('versao')===versao){
       estado.textContent = avisoCatalogoAtivo;
-      const atualizar = botao.parentElement.querySelector('button');
-      atualizar?.focus();
+      abrirMigracaoDauer({id,...atual.data()});
       return;
     }
     if(!atual.get('versao'))throw new Error('Publique uma base para esta unidade antes de excluir versões.');
@@ -402,7 +465,7 @@ async function restaurarVersaoDauer(id,versao,botao){
   const ref = repositorioDauer.colecao().doc(id);
   try{
     const [atual,alvo] = await Promise.all([ref.get(servidor),ref.collection('versoes').doc(versao).get(servidor)]);
-    if(!atual.exists || !alvo.exists)throw new Error('Esta versão não está mais disponível.');
+    if(!atual.exists || !alvo.exists || alvo.get('excluindo'))throw new Error('Esta versão não está mais disponível.');
     if(atual.get('versao')===versao){estado.textContent='Esta versão já está ativa.';return;}
     const produtos = await repositorioDauer.produtos({id,...alvo.data(),versao});
     if(!produtos.length || produtos.length!==alvo.get('total'))throw new Error('A versão selecionada está incompleta.');
@@ -466,12 +529,15 @@ async function carregarTcl(){
   try{
     const itens = await repositorioProdutos.indice(unidade);
     if(rodada!==tokenTcl)return;
-    indiceTcl = prepararBuscaTcl(itens);
+    const indice = await prepararBuscaTcl(itens,()=>rodada===tokenTcl);
+    if(!indice || rodada!==tokenTcl)return;
+    indiceTcl = indice;
     inserirSessoesTcl(indiceTcl);
     versaoTcl = chave;
     carregandoTcl = false;
     if(telaAtual!=='tcl'){codigoPendenteTcl=null;return;}
     renderTcl();
+    if(indice.produtos.length>4000)iniciarIndiceGrafiasTcl(indice);
     resolverCodigoPendenteTcl(unidade.id);
   }catch(erro){
     if(rodada!==tokenTcl)return;
@@ -487,10 +553,17 @@ function resolverCodigoPendenteTcl(unidade){
   if(telaAtual==='tcl' && pendente && (!pendente.unidade || pendente.unidade===unidade))abrirCodigoTcl(pendente.codigo,pendente.campo);
 }
 
-function prepararBuscaTcl(produtos){
+async function prepararBuscaTcl(produtos,aindaAtual){
   if(indicesTcl.has(produtos))return indicesTcl.get(produtos);
   const porCodigo = new Map(), porId = new Map();
-  const textos = produtos.map(produto=>{
+  const textos = [];
+  let limite = performance.now()+8;
+  for(const [i,produto] of produtos.entries()){
+    if(i%256===0 && performance.now()>=limite){
+      await new Promise(resolver=>setTimeout(resolver,0));
+      if(!aindaAtual())return null;
+      limite = performance.now()+8;
+    }
     porId.set(produto.codigo,produto);
     for(const campo of ['codigo','isbn','codigoBarras','codigoInterno']){
       const codigo = codigoNormalizado(produto[campo]);
@@ -498,9 +571,9 @@ function prepararBuscaTcl(produtos){
       const isbn = campo!=='codigoInterno' && /^\d{9}[\dX]$/.test(codigo)?isbnCanonico(codigo):'';
       if(isbn && !porCodigo.has(isbn))porCodigo.set(isbn,produto);
     }
-    return textoDeBusca([produto.titulo,produto.autor,produto.editora,produto.categoria,
-      produto.codigo,produto.isbn,produto.codigoBarras,produto.codigoInterno].join('\u0000'));
-  });
+    textos.push(textoDeBusca([produto.titulo,produto.autor,produto.editora,produto.categoria,
+      produto.codigo,produto.isbn,produto.codigoBarras,produto.codigoInterno].join('\u0000')));
+  }
   const indice = {produtos,textos,porId,porCodigo,consulta:null,resultados:produtos};
   indicesTcl.set(produtos,indice);
   return indice;
@@ -544,13 +617,17 @@ function renderTcl(){
   const valor = document.getElementById('tcl-busca').value;
   const q = textoDeBusca(valor);
   const exato = indiceTcl.porCodigo.get(codigoNormalizado(valor))||indiceTcl.porCodigo.get(isbnCanonico(valor));
-  const filtrados = filtrarProdutosTcl(indiceTcl,q);
-  const aproximacao = !filtrados.length && !exato?encontrarGrafiasTcl(indiceTcl,q):null;
+  const filtrados = exato?[]:filtrarProdutosTcl(indiceTcl,q);
+  const corrigir = !filtrados.length && !exato && podeCorrigirGrafiaTcl(q);
+  const indiceGrande = indiceTcl.produtos.length>4000;
+  const preparando = corrigir && indiceGrande && !indiceTcl.grafias;
+  if(preparando)iniciarIndiceGrafiasTcl(indiceTcl);
+  const aproximacao = corrigir && !preparando?encontrarGrafiasTcl(indiceTcl,q):null;
   const itensBase = exato?[exato]:aproximacao?.itens.length?aproximacao.itens:filtrados;
   sugerirBuscaTcl(aproximacao?.sugestoes||[],Boolean(aproximacao?.itens.length));
   const filtros = filtrosAtuaisTcl();
   const itens = filtrarDetalhesTcl(itensBase,filtros);
-  document.getElementById('tcl-status').textContent = itens.length?(itens.length===1?'1 produto encontrado.':itens.length.toLocaleString('pt-BR')+' produtos encontrados.'):'Nenhum produto encontrado.';
+  document.getElementById('tcl-status').textContent = itens.length?(itens.length===1?'1 produto encontrado.':itens.length.toLocaleString('pt-BR')+' produtos encontrados.'):preparando?'Buscando variações de grafia…':'Nenhum produto encontrado.';
   document.getElementById('tcl-resultados').innerHTML = paginar('pag-tcl',itens,50,JSON.stringify([versaoTcl,q,filtros]))
     .map(p=>{
       const autor = p.autor||bibliografiaTcl.get(isbnDoProdutoTcl(p))?.autor;
@@ -564,8 +641,9 @@ function renderTcl(){
         <td data-rotulo="Localização">${esc(p.localizacao||'—')}</td>
         <td data-rotulo="ISBN"><code>${esc(isbnDoProdutoTcl(p)||p.isbn||'—')}</code></td>
       </tr>`;
-    }).join('')||'<tr class="tcl-sem-resultado"><td colspan="5">Nenhum produto corresponde à busca. '+
-      '<button type="button" class="tcl-livro-link" onclick="abrirAlternativasDaBuscaTcl()">Buscar alternativas com IA</button></td></tr>';
+    }).join('')||(preparando?'<tr><td colspan="5" class="empty">Buscando variações de grafia…</td></tr>':
+      '<tr class="tcl-sem-resultado"><td colspan="5">Nenhum produto corresponde à busca. '+
+      '<button type="button" class="tcl-livro-link" onclick="abrirAlternativasDaBuscaTcl()">Buscar alternativas com IA</button></td></tr>');
 }
 
 function localizarBipeTcl(event){
@@ -658,7 +736,12 @@ async function lerSessoesDaBase(unidade,pendentes){
   const produtos = await repositorioProdutos.produtos(unidade);
   const sessoes = new Map();
   let semSaldo = 0, localIndefinido = 0;
-  for(const produto of produtos){
+  let limite = performance.now()+8;
+  for(const [i,produto] of produtos.entries()){
+    if(i%256===0 && performance.now()>=limite){
+      await new Promise(resolver=>setTimeout(resolver,0));
+      limite = performance.now()+8;
+    }
     if(!Number.isSafeInteger(produto.estoque) || produto.estoque<0){semSaldo++;continue;}
     let distribuicao = produto.distribuicao||[];
     if(!distribuicao.length){

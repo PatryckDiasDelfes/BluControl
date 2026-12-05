@@ -326,7 +326,7 @@ async function planejarImportacao(listaId){
     const leituras = await Promise.all(ids.map(sid=>bipesRef(listaId,sid).limit(1).get(servidor)));
     leituras.forEach((snap,j)=>{if(!snap.empty)protegidas.push(lista.sessoes[ids[j]].nome);});
   }
-  if(afetadas.size && !protegidas.length){
+  if(afetadas.size && !protegidas.length && !lista.semBipesDiretosAntigos){
     const bipesDiretos = await listaRef(listaId).collection('bipes').get(servidor);
     if(bipesDiretos.docs.some(doc=>!doc.get('resultado') && codigosAlterados.has(codigoNormalizado(doc.get('codigo'))))){
       protegidas.push('Bipagens antigas sem seção');

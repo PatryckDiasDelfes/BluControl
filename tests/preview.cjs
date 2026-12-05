@@ -110,21 +110,27 @@ async function login(browser, email) {
   return { page, context };
 }
 
-async function importCatalog(page) {
-  await page.locator('#nav-config').click();
-  await page.locator('#nav-fonte').click();
-  const buffer = Buffer.from(await page.evaluate(async ({ isbn, title, titleSaga }) => {
+async function catalogWorkbook(page, includeOldTitle) {
+  return Buffer.from(await page.evaluate(async ({ isbn, title, titleSaga, includeOldTitle }) => {
     await carregarBiblioteca('xlsx');
     const book = XLSX.utils.book_new();
     for (const [i, section] of ['Literatura', 'Infantil'].entries()) {
-      const sheet = XLSX.utils.aoa_to_sheet([
+      const rows = [
         ['ISBN', 'Produto', 'Preço de venda', 'Estoque', 'Localização', 'Autor'],
         [i ? '9788535908855' : isbn, i ? titleSaga : title, 49.90, 3, section, i ? 'J. K. Rowling' : 'Machado de Assis']
-      ]);
+      ];
+      if (!i && includeOldTitle) rows.push(['9788535902778', 'Livro apenas na base anterior', 35, 2, section, 'Autor de teste']);
+      const sheet = XLSX.utils.aoa_to_sheet(rows);
       XLSX.utils.book_append_sheet(book, sheet, section);
     }
     return [...new Uint8Array(XLSX.write(book, { bookType: 'xlsx', type: 'array' }))];
-  }, { isbn, title, titleSaga }));
+  }, { isbn, title, titleSaga, includeOldTitle }));
+}
+
+async function importCatalog(page) {
+  await page.locator('#nav-config').click();
+  await page.locator('#nav-fonte').click();
+  const buffer = await catalogWorkbook(page, true);
   await page.locator('#catalogo-unidade').fill(unit);
   await page.locator('#catalogo-arquivo').setInputFiles({ name: 'dauer-teste.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
   await page.locator('#catalogo-prever').click();
@@ -229,10 +235,11 @@ async function verifyExportsAndTcl(page, list) {
   console.log('Exportações Excel e PDF e ficha do TCL confirmadas.');
 }
 
-async function verifyCatalogDeletion(page) {
+async function verifyCatalogDeletion(page, list) {
   await page.locator('#nav-config').click();
   await page.locator('#nav-fonte').click();
   const history = page.locator('#historico-catalogo');
+  const buffer = await catalogWorkbook(page, false);
   await history.getByRole('button', { name: 'Excluir versão' }).click();
   const status = page.locator('#catalogo-historico-estado');
   await expect(status).toContainText('Publique uma nova base para a mesma unidade');
@@ -244,14 +251,17 @@ async function verifyCatalogDeletion(page) {
   }, active);
   assert.equal(denied,'permission-denied');
 
-  await history.getByRole('button', { name: 'Atualizar base' }).click();
-  await expect(page.locator('#catalogo-unidade')).toHaveValue(unit);
-  await page.evaluate(async active => {
-    const produtos = await repositorioDauer.produtos(active);
-    await repositorioDauer.publicar({id:active.id,nome:active.nome,anterior:active.versao,produtos,
-      resumo:{},arquivo:'dauer-novo.xlsx'});
-    await renderFonteDados();
-  }, active);
+  const modal = page.locator('#modal-migrar-catalogo');
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('#catalogo-unidade')).toHaveValue(unit);
+  await modal.locator('#catalogo-arquivo').setInputFiles({ name: 'dauer-novo.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+  await modal.getByRole('button', { name: 'Gerar prévia' }).click();
+  await expect(modal.locator('#catalogo-estado')).toContainText('Produtos da versão anterior que sairão do catálogo ativo: 1.');
+  page.once('dialog', dialog => dialog.accept());
+  await modal.getByRole('button', { name: 'Publicar substituta' }).click();
+  await expect(modal).toBeHidden();
+  await expect(status).toContainText('Base substituída');
+  await expect(history.getByRole('row').filter({ hasText: 'dauer-novo.xlsx' })).toContainText('Ativa');
 
   const old = history.getByRole('row').filter({ hasText: 'dauer-teste.xlsx' });
   page.once('dialog', dialog => dialog.accept());
@@ -264,7 +274,15 @@ async function verifyCatalogDeletion(page) {
     return partes.size+indice.size;
   }, active);
   assert.equal(remaining,0);
-  console.log('Versão ativa protegida e versão anterior excluída após publicar a substituta.');
+  const { activeStillHasTitle, importedStillHasTitle } = await page.evaluate(async id => {
+    const [unidade] = await repositorioDauer.unidades();
+    const [produtos,conferencia] = await Promise.all([repositorioDauer.produtos(unidade),carregarCatalogoServidor(id)]);
+    const temosTitulo = items => items.some(item => item.titulo === 'Livro apenas na base anterior');
+    return { activeStillHasTitle: temosTitulo(produtos), importedStillHasTitle: Object.values(conferencia.sessoes).some(secao => temosTitulo(secao.itens)) };
+  }, list);
+  assert.equal(activeStillHasTitle,false);
+  assert.equal(importedStillHasTitle,true);
+  console.log('Migração pelo modal e exclusão confirmadas. A conferência preservou o livro que saiu da base ativa.');
 }
 
 async function finalizeList(page, list) {
@@ -339,7 +357,7 @@ async function main() {
     });
     const [admin, worker] = await Promise.all([login(browser, adminEmail), login(browser)]);
     const list = await importCatalog(admin.page);
-    await verifyCatalogDeletion(admin.page);
+    await verifyCatalogDeletion(admin.page, list);
     await verifyStations(admin.page, worker, list);
     await verifyExportsAndTcl(admin.page, list);
     await finalizeList(admin.page, list);

@@ -3,6 +3,8 @@ const camposAcompanhamentoFuro = ['proximaAcao','responsavelFuro','prazoFuro'];
 
 const estadosFuro = ['Pendente','Aguardando primeira conferência','Aguardando segunda conferência','Divergência confirmada','Resolvido','Arquivado'];
 const furosAtuais = new Map();
+let indiceFuros;
+let timerBuscaFuros;
 let pararFuros;
 let estadoFuros = 'carregando';
 let erroFuros = '';
@@ -44,7 +46,7 @@ function acompanharFuros(){
   pararFuros = db.collection('furos').onSnapshot({includeMetadataChanges:true},snap=>{
     for(const {type,doc} of snap.docChanges({includeMetadataChanges:true})){
       if(doc.metadata.hasPendingWrites)continue;
-      if(type==='removed' && !snap.metadata.fromCache)furosAtuais.delete(doc.id);
+      if(type==='removed' && !snap.metadata.fromCache && furosAtuais.delete(doc.id))indiceFuros = null;
       else if(type!=='removed')guardarFuroExibido(doc.id,doc.data());
     }
     estadoFuros = snap.metadata.fromCache?'cache':'confirmado';
@@ -59,13 +61,18 @@ function acompanharFuros(){
 
 function guardarFuroExibido(id,dados){
   const atual = furosAtuais.get(id);
-  if(!atual || (dados.versao||0)>=(atual.versao||0))furosAtuais.set(id,{...dados,id});
+  if(!atual || (dados.versao||0)>=(atual.versao||0)){
+    furosAtuais.set(id,{...dados,id});
+    indiceFuros = null;
+  }
 }
 
 function encerrarFuros(){
   pararFuros?.();
   pararFuros = null;
   furosAtuais.clear();
+  indiceFuros = null;
+  clearTimeout(timerBuscaFuros);
 }
 
 function atualizarFuros(){
@@ -77,25 +84,42 @@ function dataDoFuro(furo){
   return dataMs(furo.criadoEm)||dataMs(furo.atualizadoEm);
 }
 
+function programarBuscaFuros(){
+  clearTimeout(timerBuscaFuros);
+  timerBuscaFuros = setTimeout(renderFuros,100);
+}
+
+function prepararIndiceFuros(){
+  if(indiceFuros)return indiceFuros;
+  const registros = [...furosAtuais.values()].map(furo=>{
+    const instante = dataDoFuro(furo);
+    const busca = [furo.produto,furo.codigo,furo.codigoInterno,furo.loja,furo.autor,
+      furo.responsavel1,furo.responsavel2,furo.responsavelFuro,furo.proximaAcao].map(textoDeBusca);
+    return {furo,instante,busca};
+  }).sort((a,b)=>b.instante-a.instante||a.furo.id.localeCompare(b.furo.id));
+  const opcoes = campo=>[...new Set(registros.map(r=>r.furo[campo]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  return indiceFuros = {registros,unidades:opcoes('loja'),responsaveis:opcoes('responsavelFuro')};
+}
+
 function renderFuros(){
+  clearTimeout(timerBuscaFuros);
   const status = document.getElementById('furos-filtro').value;
   const q = textoDeBusca(document.getElementById('furos-busca').value);
   const data = document.getElementById('furos-data').value;
-  const registros = [...furosAtuais.values()];
-  const opcoes = campo=>[...new Set(registros.map(r=>r[campo]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-  atualizarOpcoesFuro('furos-unidade',opcoes('loja'),'Todas as unidades');
-  atualizarOpcoesFuro('furos-responsavel',opcoes('responsavelFuro'),'Todos os responsáveis');
+  const {registros,unidades,responsaveis} = prepararIndiceFuros();
+  atualizarOpcoesFuro('furos-unidade',unidades,'Todas as unidades');
+  atualizarOpcoesFuro('furos-responsavel',responsaveis,'Todos os responsáveis');
   const unidade = document.getElementById('furos-unidade').value;
   const responsavel = document.getElementById('furos-responsavel').value;
   const prazo = document.getElementById('furos-prazo').value;
   const hoje = diaArquivo.format(new Date());
-  const linhas = registros.filter(f=>{
+  const linhas = registros.filter(({furo:f,instante,busca})=>{
     if((unidade && f.loja!==unidade) || (responsavel && f.responsavelFuro!==responsavel))return false;
     if(prazo && prazoDoFuro(f,hoje)!==prazo)return false;
     if(status!=='todos' && (status?f.status!==status:f.status==='Arquivado'))return false;
-    if(data && (!dataDoFuro(f) || diaArquivo.format(dataDoFuro(f))!==data))return false;
-    return !q || [f.produto,f.codigo,f.codigoInterno,f.loja,f.autor,f.responsavel1,f.responsavel2,f.responsavelFuro,f.proximaAcao].some(v=>textoDeBusca(v).includes(q));
-  }).sort((a,b)=>dataDoFuro(b)-dataDoFuro(a)||a.id.localeCompare(b.id));
+    if(data && (!instante || diaArquivo.format(instante)!==data))return false;
+    return !q || busca.some(v=>v.includes(q));
+  });
   const contagem = linhas.length===1?'1 registro':linhas.length+' registros';
   const estados = {
     carregando:'Carregando registros…',cache:'Sincronizando registros com o servidor…',
@@ -104,7 +128,7 @@ function renderFuros(){
   const aviso = estados[estadoFuros];
   document.getElementById('furos-status').textContent = [linhas.length || !aviso?contagem:'',aviso].filter(Boolean).join(' · ');
   const vazio = aviso || (q || status || data || unidade || responsavel || prazo ? 'Nenhum furo corresponde aos filtros.' : 'Nenhum furo registrado.');
-  document.getElementById('furos-resultados').innerHTML = paginar('pag-furos',linhas,50,JSON.stringify([q,status,data,unidade,responsavel,prazo])).map(f=>{
+  document.getElementById('furos-resultados').innerHTML = paginar('pag-furos',linhas,50,JSON.stringify([q,status,data,unidade,responsavel,prazo])).map(({furo:f})=>{
     const diferenca = f.estoqueFisico==null || f.estoqueSistema==null?null:f.estoqueFisico-f.estoqueSistema;
     const classe = {Pendente:'pendente',Resolvido:'ok',Arquivado:'arquivado','Divergência confirmada':'divergente'}[f.status]||'andamento';
     return `<tr role="row" class="furo-registro">

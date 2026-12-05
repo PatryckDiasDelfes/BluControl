@@ -50,6 +50,9 @@ let atualizarMapa = true;
 const resumos = new Map();
 const paginas = new Map();
 const pesquisasCatalogo = new Map();
+const itensRecentesDasSecoes = new Map();
+let tamanhoItensRecentes = 0;
+let timerSugestoesBipe;
 const filaCatalogos = [];
 let catalogosEmCurso = 0;
 let catalogos;
@@ -360,26 +363,29 @@ function ouvirSessoes(listaId){
     const lista = abasBipe[listaId];
     if(!lista)return;
     const mudancas = snap.docChanges();
-    if(mudancas.length)lista.revisaoItensPrevia = (lista.revisaoItensPrevia||0)+1;
+    let mudouCatalogo = false;
     for(const change of mudancas){
       const id = change.doc.id;
       if(change.type==='removed'){
+        mudouCatalogo = true;
         delete lista.sessoes[id];
         if(ME.listaAtiva===listaId && ME.sessaoAtiva===id)ME.sessaoAtiva=null;
         continue;
       }
       const dados = change.doc.data();
       const sessao = lista.sessoes[id] ||= {itens:[]};
+      mudouCatalogo ||= sessao.nome!==dados.nome || sessao.catalogo!==dados.catalogo || sessao.excluindo!==dados.excluindo;
       const {catalogoInline,...metadados} = dados;
       Object.assign(sessao,metadados,{acompanharBipes:dados.acompanharBipes});
       if(dados.catalogo && sessao.versaoLida!==dados.catalogo && sessao.carregando!==dados.catalogo){
         carregarItensDaSessao(listaId,id,sessao,dados);
       }
     }
+    if(mudouCatalogo)lista.revisaoItensPrevia = (lista.revisaoItensPrevia||0)+1;
     lista.sessoesCarregadas = !snap.metadata.fromCache;
     lista.erroSessoes = '';
     acompanharListasDaTela();
-    agendarRender(mudancas.length>0);
+    agendarRender(mudouCatalogo);
   },erro=>{
     if(abasBipe[listaId])abasBipe[listaId].erroSessoes = mensagemErro(erro);
     agendarRender();
@@ -402,13 +408,31 @@ function itensDaSessao(listaId,id,dados){
   const local = abasBipe[listaId]?.sessoes[id];
   if(catalogosDaImportacao.has(versao))return catalogosDaImportacao.get(versao);
   if(local?.versaoLida===versao)return local.itens;
-  const ler = ()=>lerCatalogoSessao(docSessao(listaId,id),dados);
-  if(dados.catalogoInline?.versao===versao)return ler();
   const chave = JSON.stringify([listaId,id,versao]);
+  const recente = itensRecentesDasSecoes.get(chave);
+  if(recente){
+    itensRecentesDasSecoes.delete(chave);
+    itensRecentesDasSecoes.set(chave,recente);
+    return recente;
+  }
   if(!pesquisasCatalogo.has(chave)){
-    const tarefa = new Promise((resolver,rejeitar)=>{
+    const ler = ()=>lerCatalogoSessao(docSessao(listaId,id),dados);
+    const pedido = dados.catalogoInline?.versao===versao?Promise.resolve().then(ler):new Promise((resolver,rejeitar)=>{
       filaCatalogos.push({ler,resolver,rejeitar});
       rodarFilaCatalogos();
+    });
+    const tarefa = pedido.then(itens=>{
+      const limite = 80000;
+      if(itens.length<=limite){
+        while(itensRecentesDasSecoes.size>=160 || tamanhoItensRecentes+itens.length>limite){
+          const antiga = itensRecentesDasSecoes.keys().next().value;
+          tamanhoItensRecentes -= itensRecentesDasSecoes.get(antiga).length;
+          itensRecentesDasSecoes.delete(antiga);
+        }
+        itensRecentesDasSecoes.set(chave,itens);
+        tamanhoItensRecentes += itens.length;
+      }
+      return itens;
     }).finally(()=>pesquisasCatalogo.delete(chave));
     pesquisasCatalogo.set(chave,tarefa);
   }
@@ -974,12 +998,25 @@ function lerRegistrosSemHorario(estado){
 }
 
 function sugerirCodigos(){
-  const codigo = codigoNormalizado(document.getElementById('inp-bipe').value);
+  fecharAC();
+  const campo = document.getElementById('inp-bipe');
+  const codigo = codigoNormalizado(campo.value);
+  if(codigo.length<2){
+    previewRota = null;
+    atualizarBadgeSessao();
+    return;
+  }
+  timerSugestoesBipe = setTimeout(()=>mostrarSugestoesBipe(codigo),100);
+}
+
+function mostrarSugestoesBipe(codigo){
+  if(telaAtual!=='bipe' || modoConferencia!=='bipar' ||
+    codigoNormalizado(document.getElementById('inp-bipe').value)!==codigo)return;
   const dados = catalogosAtuais();
   const lista = dados.porLista.get(ME.listaAtiva);
   previewRota = lista?.has(codigo)?identificarSessao(dados,ME.listaAtiva,codigo):null;
   atualizarBadgeSessao(previewRota||ultimaRota);
-  if(codigo.length<2 || !lista || previewRota){fecharAC();return;}
+  if(!lista || previewRota){fecharAC();return;}
   const matches = [];
   for(const [k,itens] of lista){
     if(k.includes(codigo)||itens[0].titulo.toLocaleUpperCase('pt-BR').includes(codigo))matches.push(itens[0]);
@@ -996,6 +1033,7 @@ function selecionarAC(codigo){
 }
 
 function fecharAC(){
+  clearTimeout(timerSugestoesBipe);
   document.getElementById('ac-list').style.display = 'none';
 }
 
