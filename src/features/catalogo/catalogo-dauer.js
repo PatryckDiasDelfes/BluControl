@@ -211,7 +211,7 @@ async function prepararCatalogo(anterior,leitura,substituir=false){
   }
   const processados = new Set();
   const substitutos = [];
-  const resumo = {encontrados:novos.size,novos:0,atualizados:0,iguais:0,erros:leitura.erros+precosConflitantes.size,duplicados};
+  const resumo = {encontrados:novos.size,novos:0,atualizados:0,iguais:0,erros:leitura.erros+precosConflitantes.size,duplicados,precosAplicados:0};
   let lidos = 0;
   for(const [codigo,{locais,...importado}] of novos){
     if(lidos++%256===0 && performance.now()>=limite)await cederTela();
@@ -239,6 +239,7 @@ async function prepararCatalogo(anterior,leitura,substituir=false){
     else if(Object.entries(atualizado).some(([k,v])=>k==='distribuicao'?JSON.stringify(antigo[k])!==JSON.stringify(v):antigo[k]!==v))resumo.atualizados++;
     else resumo.iguais++;
     porCodigo.set(chave,atualizado);
+    if(importado.preco!=null)resumo.precosAplicados++;
     if(substituir)substitutos.push(atualizado);
     indexar(atualizado);
   }
@@ -294,7 +295,7 @@ async function gerarPreviaCatalogo(event){
     const {novos,atualizados,iguais,erros,duplicados,encontrados} = resumo;
     const precificados = produtos.filter(p=>precoDeVendaDauer(p.preco)!==null).length;
     const precosNoArquivo = leitura.itens.some(p=>p.preco!=null);
-    estado.textContent = `${nome} · ${encontrados} produtos únicos · ${novos} novos · ${atualizados} atualizados · ${iguais} iguais · ${erros} inconsistência(s) · ${duplicados} repetição(ões) · ${precificados} com preço de venda no catálogo.`+
+    estado.textContent = `${nome} · ${encontrados} produtos únicos · ${novos} novos · ${atualizados} atualizados · ${iguais} iguais · ${erros} inconsistência(s) · ${duplicados} repetição(ões) · ${resumo.precosAplicados} preços de venda aproveitados deste arquivo · ${precificados} produtos com preço no catálogo após a publicação.`+
       (precosNoArquivo?'':' Nenhum preço de venda encontrado neste arquivo.')+
       (migracao?' Produtos da versão anterior que sairão do catálogo ativo: '+resumo.removidos+'.':'');
     renderAmostraCatalogo(atuais,produtos);

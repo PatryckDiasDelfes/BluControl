@@ -212,10 +212,15 @@ async function verifyExportsAndTcl(page, list) {
   await expect(page.locator('#tcl-modal')).toBeVisible();
   await expect(page.locator('#tcl-titulo-ficha')).toHaveText(title);
   await expect(page.locator('#tcl-modal')).toContainText('Sinopse do catálogo de teste.');
+  await expect(page.locator('#tcl-resultados')).toContainText('R$ 1.234,56');
+  await expect(page.locator('#tcl-dados-unidade')).toContainText('R$ 1.234,56');
+  await page.locator('#tcl-estoque summary').click();
+  await expect(page.locator('#tcl-outras-resultado')).toContainText('R$ 1.234,56');
   await page.keyboard.press('Escape');
   const search = page.locator('#tcl-busca');
   await search.fill('Harri Poter');
   await expect(page.locator('#tcl-resultados')).toContainText(titleSaga);
+  await expect(page.locator('#tcl-resultados')).toContainText('R$ 0,00');
   await search.fill('Mchado Assis');
   await expect(page.locator('#tcl-resultados')).toContainText(title);
   await search.fill('Harrri Poottr');
@@ -235,11 +240,26 @@ async function verifyExportsAndTcl(page, list) {
   console.log('Exportações Excel e PDF e ficha do TCL confirmadas.');
 }
 
+async function replacementWithPrices(page) {
+  return await page.evaluate(async ({ isbn, title, titleSaga }) => {
+    await carregarBiblioteca('xlsx');
+    const book = XLSX.utils.book_new();
+    const headers = ['Produto', 'Autor', '', '', '', '', 'ISBN', '', '', 'Est. Atual', 'Preço Custo', 'Valor Total', 'Vlr. Unit. Venda (R$)'];
+    const rows = Array.from({length:24},(_,i)=>['Informação do relatório '+i]);
+    rows.push(['Localização:', 'Literatura'], headers,
+      [title, 'Machado de Assis', '', '', '', '', isbn, '', '', '', 3, '19,99', '59,97', 'R$ 1.234,56'],
+      ['Localização:', 'Infantil'], headers,
+      [titleSaga, 'J. K. Rowling', '', '', '', '', '9788535908855', '', '', 3, 18.50, 55.50, 0]);
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Relatório Dauer');
+    return XLSX.write(book, { bookType: 'xlml', type: 'string' });
+  }, { isbn, title, titleSaga });
+}
+
 async function verifyCatalogDeletion(page, list) {
   await page.locator('#nav-config').click();
   await page.locator('#nav-fonte').click();
   const history = page.locator('#historico-catalogo');
-  const buffer = await catalogWorkbook(page, false);
+  const buffer = Buffer.from(await replacementWithPrices(page));
   await history.getByRole('button', { name: 'Excluir versão' }).click();
   const status = page.locator('#catalogo-historico-estado');
   await expect(status).toContainText('Publique uma nova base para a mesma unidade');
@@ -254,14 +274,15 @@ async function verifyCatalogDeletion(page, list) {
   const modal = page.locator('#modal-migrar-catalogo');
   await expect(modal).toBeVisible();
   await expect(modal.locator('#catalogo-unidade')).toHaveValue(unit);
-  await modal.locator('#catalogo-arquivo').setInputFiles({ name: 'dauer-novo.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+  await modal.locator('#catalogo-arquivo').setInputFiles({ name: 'dauer-novo.xls', mimeType: 'application/vnd.ms-excel', buffer });
   await modal.getByRole('button', { name: 'Gerar prévia' }).click();
+  await expect(modal.locator('#catalogo-estado')).toContainText('2 preços de venda aproveitados deste arquivo');
   await expect(modal.locator('#catalogo-estado')).toContainText('Produtos da versão anterior que sairão do catálogo ativo: 1.');
   page.once('dialog', dialog => dialog.accept());
   await modal.getByRole('button', { name: 'Publicar substituta' }).click();
   await expect(modal).toBeHidden();
   await expect(status).toContainText('Base substituída');
-  await expect(history.getByRole('row').filter({ hasText: 'dauer-novo.xlsx' })).toContainText('Ativa');
+  await expect(history.getByRole('row').filter({ hasText: 'dauer-novo.xls' })).toContainText('Ativa');
 
   const old = history.getByRole('row').filter({ hasText: 'dauer-teste.xlsx' });
   page.once('dialog', dialog => dialog.accept());

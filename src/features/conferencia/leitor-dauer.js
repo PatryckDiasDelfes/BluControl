@@ -20,15 +20,16 @@ async function assinatura(texto){
   return Array.from(new Uint8Array(buffer),n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-function linhasDauer(planilha){
+function linhasDauer(planilha,todasColunas=false){
   if(planilha['!data'])return planilha['!data'];
   const linhas = new Map();
   for(const endereco of Object.keys(planilha)){
-    const celula = /^([ABGK])([1-9]\d*)$/.exec(endereco);
+    const celula = (todasColunas?/^([A-Z]+)([1-9]\d*)$/:/^([ABGK])([1-9]\d*)$/).exec(endereco);
     if(!celula)continue;
     const numero = Number(celula[2])-1;
     if(!linhas.has(numero))linhas.set(numero,[]);
-    linhas.get(numero)[celula[1].charCodeAt(0)-65] = planilha[endereco];
+    const coluna = todasColunas?XLSX.utils.decode_col(celula[1]):celula[1].charCodeAt(0)-65;
+    linhas.get(numero)[coluna] = planilha[endereco];
   }
   return [...linhas.keys()].sort((a,b)=>a-b).map(numero=>linhas.get(numero));
 }
@@ -54,8 +55,8 @@ function lerDauer(wb,comPrecos=false){
   let semLocalizacao = 0;
   for(const aba of wb.SheetNames){
     const planilha = wb.Sheets[aba];
-    const linhas = linhasDauer(planilha);
-    const colunaPreco = comPrecos?colunaDeVendaDoRelatorio(linhas):-1;
+    const linhas = linhasDauer(planilha,comPrecos);
+    let cabecalho;
     const colunasDetalhes = comPrecos?colunasDetalhesDoRelatorio(linhas):[];
     const b5 = txt(planilha['!data']?.[4]?.[1]?.v ?? planilha.B5?.v);
     secaoDoArquivo ||= b5;
@@ -65,19 +66,26 @@ function lerDauer(wb,comPrecos=false){
     for(const linha of linhas){
       if(!linha)continue;
       const titulo = txt(linha[0]?.v);
-      if(!titulo)continue;
       const local = marcadorLocalizacaoDauer.exec(titulo);
       if(local){
         secao = txt(linha[1]?.v) || txt(local[1]);
         itens = undefined;
         continue;
       }
-      if(!linha[6] || !linha[10])continue;
-      const codigo = codigoDaCelula(linha[6]);
-      const valor = linha[10].v;
-      const qtd = num(typeof valor==='string' && /^\d{1,3}(\.\d{3})+$/.test(valor.trim())
-        ? valor.trim().replace(/\./g,'') : valor);
-      if(!codigo || !Number.isInteger(qtd) || qtd<0)continue;
+      const codigo = titulo?codigoDaCelula(linha[6]):'';
+      if(comPrecos && codigo && cabecalho?.saldo===9 && cabecalho.deslocamento==null){
+        // Nos relatórios com o cabeçalho em J, a coluna de dados pode estar em J ou K.
+        if(quantidadeDoRelatorioDauer(linha[9]?.v)!==null)cabecalho.deslocamento = 0;
+        else if(!txt(linha[9]?.v) && quantidadeDoRelatorioDauer(linha[10]?.v)!==null)cabecalho.deslocamento = 1;
+      }
+      const colunaSaldo = cabecalho?.saldo===9 && cabecalho.deslocamento===0?9:10;
+      const qtd = codigo?quantidadeDoRelatorioDauer(linha[colunaSaldo]?.v):null;
+      if(!codigo || qtd===null){
+        if(comPrecos)cabecalho = cabecalhoDoRelatorioDauer(linha)||cabecalho;
+        continue;
+      }
+      const colunaPreco = cabecalho?.venda>=0?
+        cabecalho.venda+((cabecalho.saldo===9 && cabecalho.venda>9)?cabecalho.deslocamento??1:0):-1;
       const preco = colunaPreco<0?null:precoDeVendaDauer(linha[colunaPreco]?.v);
       if(preco!==null){
         if(!precos.has(codigo))precos.set(codigo,preco);
@@ -140,6 +148,8 @@ const colunasCatalogoDauer = {
   codigoInterno:['codigo','codigo interno','sku','cod produto'],
   autor:['autor','autores'],editora:['editora'],categoria:['categoria'],genero:['genero'],assunto:['assunto','assuntos'],
   edicao:['edicao'],ano:['ano','ano de publicacao'],preco:['preco de venda','preco venda','valor de venda','valor venda','vlr venda',
+    'vl venda','vlr de venda','preco unitario de venda','preco venda unitario','preco venda unit',
+    'valor unitario de venda','valor unitario venda','vlr unit venda','vlr unit de venda','p unit venda',
     'preco varejo','preco de varejo','preco ao consumidor','p venda','preco'],
   estoque:['estoque','saldo','quantidade','qtd'],localizacao:['localizacao','secao'],
   paginas:['paginas','numero de paginas'],acabamento:['acabamento'],dimensoes:['dimensoes'],
@@ -151,22 +161,23 @@ function cabecalhoDauer(v){
 }
 
 function indiceCabecalhoDauer(cab,campo){
-  const nomes = campo==='preco'?cab.map(n=>n.replace(/ (?:r|rs|brl)$/,'')):cab;
+  const nomes = campo==='preco'?cab.map(n=>n.replace(/ (?:r|r s|rs|brl)$/,'')):cab;
   const nome = colunasCatalogoDauer[campo].find(n=>nomes.includes(n));
   return nome?nomes.indexOf(nome):-1;
 }
 
-function colunaDeVendaDoRelatorio(linhas){
-  for(const linha of linhas.slice(0,20)){
-    if(!linha)continue;
-    const cab = linha.map(c=>cabecalhoDauer(c?.v));
-    const venda = indiceCabecalhoDauer(cab,'preco');
-    if(venda<0)continue;
-    const estoque = cab.findIndex(c=>['est atual','estoque atual'].includes(c));
-    // O cabeçalho de saldo e valores pode começar uma coluna antes dos dados do relatório.
-    return estoque===9 && venda>estoque?venda+1:venda;
-  }
-  return -1;
+function quantidadeDoRelatorioDauer(valor){
+  if(!txt(valor))return null;
+  const qtd = num(typeof valor==='string' && /^\d{1,3}(\.\d{3})+$/.test(valor.trim())
+    ? valor.trim().replace(/\./g,'') : valor);
+  return Number.isInteger(qtd) && qtd>=0?qtd:null;
+}
+
+function cabecalhoDoRelatorioDauer(linha){
+  const cab = linha.map(c=>cabecalhoDauer(c?.v));
+  const venda = indiceCabecalhoDauer(cab,'preco');
+  const saldo = cab.findIndex(c=>['est atual','estoque atual','saldo atual','estoque','saldo','quantidade','qtd'].includes(c));
+  return venda>=0 || saldo>=0?{venda,saldo,deslocamento:null}:null;
 }
 
 function colunasDetalhesDoRelatorio(linhas){
@@ -182,10 +193,11 @@ function colunasDetalhesDoRelatorio(linhas){
 function precoDeVendaDauer(valor){
   if(typeof valor==='number')return Number.isFinite(valor) && valor>=0?valor:null;
   const bruto = txt(valor).replace(/^R\$\s*/i,'').replace(/\s/g,'');
-  if(/^\d+(?:[.,]\d{1,2})?$/.test(bruto))return Number(bruto.replace(',','.'));
-  if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(bruto))return num(bruto.replace(/\./g,''));
-  if(/^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(bruto))return Number(bruto.replace(/,/g,''));
-  return null;
+  let valorNumerico;
+  if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,4})?$/.test(bruto))valorNumerico = bruto.replace(/\./g,'').replace(',','.');
+  else if(/^\d{1,3}(?:,\d{3})+\.\d{1,4}$/.test(bruto))valorNumerico = bruto.replace(/,/g,'');
+  else if(/^\d+(?:[.,]\d{1,4})?$/.test(bruto))valorNumerico = bruto.replace(',','.');
+  return valorNumerico && Number.isFinite(Number(valorNumerico))?Number(valorNumerico):null;
 }
 
 async function lerCatalogoDauer(arquivo){
