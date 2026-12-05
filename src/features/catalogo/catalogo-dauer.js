@@ -516,7 +516,7 @@ async function carregarTcl(){
   const estado = document.getElementById('tcl-status');
   const chave = unidade && unidade.id+'/'+unidade.versao;
   if(chave && chave===versaoTcl && indiceTcl){renderTcl();return;}
-  limparSimilaresTcl();
+  if(versaoTcl)limparSimilaresTcl(false);
   indiceTcl = versaoTcl = null;
   document.getElementById('tcl-resultados').replaceChildren();
   document.getElementById('pag-tcl').hidden = true;

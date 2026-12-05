@@ -147,7 +147,7 @@ As regras de segurança do Firestore controlam as permissões de leitura e grava
 
    | Variável | Uso |
    | --- | --- |
-   | `OPENAI_API_KEY` | Ativa perguntas sobre livros e a ordenação de recomendações em **TCL → Assistente de livros**. A busca do catálogo funciona sem a chave. |
+   | `OPENAI_API_KEY` | Ativa perguntas sobre livros e a ordenação de recomendações em **TCL → Assistente de livros**. Sem a chave, o assistente consulta o catálogo da unidade e responde perguntas de ordem de leitura e autoria das séries da referência interna. |
    | `BLULIVRO_OPENAI_MODEL` | Opcional. O padrão é `gpt-4.1-mini`. |
    | `GOOGLE_BOOKS_API_KEY` | Opcional. Usa a cota do seu projeto no Google Books. |
    | `ISBNDB_API_KEY` | Opcional. Habilita a fonte ISBNdb para contas com acesso. |

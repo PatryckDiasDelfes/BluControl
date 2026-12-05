@@ -54,14 +54,11 @@ async function login(browser, email) {
     }
     if (url.pathname === '/api/similares') {
       const data = route.request().postDataJSON();
-      if (data.acao === 'interpretar' && [question, 'E o segundo?'].includes(data.consulta)) {
-        const first = data.consulta === question;
-        if (!first) assert.ok(data.historico.some(linha => linha.includes(titleSaga)));
-        return route.fulfill({ json: {
-          origem: 'ia', tipo: 'pergunta', livroCitado: first ? titleSaga : 'Harry Potter e a Câmara Secreta',
-          resposta: first ? 'O primeiro é Harry Potter e a Pedra Filosofal.' : 'O segundo é Harry Potter e a Câmara Secreta.'
-        } });
+      if (data.acao === 'interpretar' && data.consulta === 'Quem escreveu A Hora da Estrela?') {
+        assert.ok(data.historico.some(linha => linha.includes(titleSaga)));
+        return route.fulfill({ json: { origem: 'ia', tipo: 'pergunta', resposta: 'A Hora da Estrela foi escrita por Clarice Lispector.' } });
       }
+      return route.fulfill({ status: 403, json: { motivo: 'acesso' } });
     }
     if (url.pathname.startsWith('/api/')) return route.abort();
     const headers = { ...route.request().headers() };
@@ -231,11 +228,25 @@ async function verifyExportsAndTcl(page, list) {
   await page.locator('#tcl-modo-ia').click();
   await page.locator('#tcl-exemplos').getByRole('button', { name: question }).click();
   await page.locator('#tcl-similares-enviar').click();
-  await expect(page.locator('#tcl-historico-ia')).toContainText('O primeiro é ' + titleSaga);
+  await expect(page.locator('#tcl-historico-ia')).toContainText(titleSaga);
   await expect(page.locator('#tcl-livro-citado')).toContainText(titleSaga);
   await page.locator('#tcl-similares-busca').fill('E o segundo?');
   await page.locator('#tcl-similares-enviar').click();
-  await expect(page.locator('#tcl-historico-ia')).toContainText('O segundo é Harry Potter e a Câmara Secreta.');
+  await expect(page.locator('#tcl-historico-ia')).toContainText('Harry Potter e a Câmara Secreta');
+  await expect(page.locator('#tcl-livro-citado').getByRole('link', { name: 'Fonte bibliográfica' })).toBeVisible();
+  await page.locator('#tcl-similares-busca').fill('Quem escreveu A Hora da Estrela?');
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-historico-ia')).toContainText('Clarice Lispector');
+  await page.locator('#tcl-similares-busca').fill('Quanto custa '+title+'?');
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-historico-ia')).toContainText('R$ 1.234,56');
+  await expect(page.locator('#tcl-ia-estado')).toContainText('Catálogo da unidade');
+  const consulta = 'Quem escreveu a obra desconhecida?';
+  await page.locator('#tcl-similares-busca').fill(consulta);
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-ia-estado')).toContainText('Acesso à IA recusado pelo Firebase');
+  await expect(page.locator('#tcl-similares-busca')).toHaveValue(consulta);
+  await expect(page.locator('#tcl-similares-enviar')).toBeEnabled();
   console.log('Busca tolerante a erros e conversa sobre a ordem da saga confirmadas.');
   console.log('Exportações Excel e PDF e ficha do TCL confirmadas.');
 }
@@ -340,6 +351,18 @@ async function verifyFuros(page) {
   console.log('Acompanhamento e filtros de Furos confirmados.');
 }
 
+async function verifyOperatorChat(page) {
+  await page.locator('#nav-tcl').click();
+  await page.locator('#tcl-unidade').selectOption({ label: unit });
+  await expect(page.locator('#tcl-resultados')).toContainText(title);
+  await page.locator('#tcl-modo-ia').click();
+  await page.locator('#tcl-similares-busca').fill('Recomende um livro com teste no título');
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-similares-resultados')).toContainText(title);
+  await expect(page.locator('#tcl-ia-estado')).toContainText('Busca no catálogo');
+  console.log('O operador sem conta recebeu recomendações mesmo com a API de IA indisponível.');
+}
+
 async function verifyRoleSwitch(page, adminEmail) {
   const uid = await page.evaluate(() => ME.uid);
   await page.locator('#nav-config').click();
@@ -383,6 +406,7 @@ async function main() {
     await verifyExportsAndTcl(admin.page, list);
     await finalizeList(admin.page, list);
     await verifyFuros(admin.page);
+    await verifyOperatorChat(worker.page);
     await verifyRoleSwitch(worker.page, adminEmail);
   } finally {
     await browser?.close();
