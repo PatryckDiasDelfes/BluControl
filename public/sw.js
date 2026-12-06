@@ -1,4 +1,4 @@
-const CACHE = 'blulivro-v34-chat-tcl';
+const CACHE = 'blulivro-v35-chat-relevancia';
 const ARQUIVOS = [
   '/index.html','/app.css','/src/shared/tema.js','/src/shared/recursos.js','/src/features/conferencia/consultas-conferencia.js','/src/features/conferencia/leitor-dauer.js','/src/features/tcl/rascunho-dauer.js','/src/core/dados/dados.js','/src/features/conferencia/continuidade.js','/src/shared/isbn.js','/src/features/tcl/ficha-tcl.js','/src/features/tcl/tcl-filtros.js','/src/features/tcl/busca-tcl.js','/src/features/tcl/respostas-literarias.js','/src/features/tcl/tcl-similares.js','/src/features/catalogo/catalogo-dauer.js','/src/features/divergencias/furos.js','/src/features/listas/administrar-listas.js','/src/features/revisao/revisao.js','/src/core/acesso/acesso.js','/src/features/relatorios/relatorios.js','/src/core/app/app.js','/src/features/conferencia/camera-bipe.js','/vendor/zxing-browser.min.js','/manifest.webmanifest',
   '/assets/icon/icon-192.png','/assets/icon/icon-512.png',

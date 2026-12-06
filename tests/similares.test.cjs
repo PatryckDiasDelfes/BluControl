@@ -49,3 +49,21 @@ test('assistente distingue configuração, falhas do provedor e respostas válid
   assert.equal(resposta.corpo.tipo,'pergunta');
   assert.match(resposta.corpo.resposta,/Machado de Assis/);
 });
+
+test('recomendações privilegiam tema e aceitam obras da IA verificadas no estoque',()=>{
+  const {ranquearSimilaresTcl} = require('../src/features/tcl/tcl-similares');
+  const produtos = [
+    {codigo:'manual',titulo:'Manual de Política',estoque:2},
+    {codigo:'fundacao',titulo:'Fundação',estoque:1},
+    {codigo:'sem-estoque',titulo:'Outro livro',estoque:0}
+  ];
+  const base = {sinais:{titulo:'Duna',assuntos:'ficção científica, intriga política'}};
+  const consulta = 'parecido com Duna, com intriga política';
+  assert.deepEqual(ranquearSimilaresTcl(produtos,consulta,base,()=>null),[]);
+  const dados = produto=>produto.codigo==='fundacao'?{sinopse:'Intriga política e disputas por um império fictício.'}:null;
+  assert.equal(ranquearSimilaresTcl(produtos,consulta,base,dados)[0].produto.codigo,'fundacao');
+  const indicados = ranquearSimilaresTcl(produtos,consulta,base,()=>null,[],new Set(['fundacao','sem-estoque']));
+  assert.deepEqual(indicados.map(item=>item.produto.codigo),['fundacao']);
+  const porTitulo = ranquearSimilaresTcl(produtos,'politica',base,dados,[],new Set(),true);
+  assert.deepEqual(porTitulo.map(item=>item.produto.codigo),['manual']);
+});

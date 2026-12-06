@@ -54,6 +54,11 @@ async function login(browser, email) {
     }
     if (url.pathname === '/api/similares') {
       const data = route.request().postDataJSON();
+      if (data.acao === 'interpretar' && data.consulta.includes('por que começar')) {
+        assert.match(data.fatoVerificado,/Pedra Filosofal/);
+        return route.fulfill({ json: { origem: 'ia', tipo: 'pergunta',
+          resposta: 'Comece pela Pedra Filosofal porque ela apresenta Hogwarts e os personagens.' } });
+      }
       if (data.acao === 'interpretar' && data.consulta === 'Quem escreveu A Hora da Estrela?') {
         assert.ok(data.historico.some(linha => linha.includes(titleSaga)));
         return route.fulfill({ json: { origem: 'ia', tipo: 'pergunta', resposta: 'A Hora da Estrela foi escrita por Clarice Lispector.' } });
@@ -234,6 +239,12 @@ async function verifyExportsAndTcl(page, list) {
   await page.locator('#tcl-similares-enviar').click();
   await expect(page.locator('#tcl-historico-ia')).toContainText('Harry Potter e a Câmara Secreta');
   await expect(page.locator('#tcl-livro-citado').getByRole('link', { name: 'Fonte bibliográfica' })).toBeVisible();
+  await page.locator('#tcl-similares-busca').fill('Qual é o primeiro livro de Harry Potter e por que começar por ele?');
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-historico-ia')).toContainText('porque ela apresenta Hogwarts');
+  await page.locator('#tcl-similares-busca').fill('Qual o preço da Pedra Filosofal?');
+  await page.locator('#tcl-similares-enviar').click();
+  await expect(page.locator('#tcl-historico-ia')).toContainText('O preço de venda de Harry Potter e a Pedra Filosofal');
   await page.locator('#tcl-similares-busca').fill('Quem escreveu A Hora da Estrela?');
   await page.locator('#tcl-similares-enviar').click();
   await expect(page.locator('#tcl-historico-ia')).toContainText('Clarice Lispector');

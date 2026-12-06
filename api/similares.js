@@ -22,7 +22,7 @@ function reservarConsulta(uid){
 const esquema = properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const cadeia = {type:'string'};
 const esquemaIntencao = esquema({tipo:{type:'string',enum:['recomendacao','pergunta']},
-  titulo:cadeia,resposta:cadeia,livroCitado:cadeia,temas:{type:'array',items:cadeia},excluir:{type:'array',items:cadeia}});
+  titulo:cadeia,resposta:cadeia,livroCitado:cadeia,livrosRelacionados:{type:'array',items:cadeia},temas:{type:'array',items:cadeia},excluir:{type:'array',items:cadeia}});
 const esquemaResposta = esquema({resposta:cadeia,sugestoes:{type:'array',items:esquema({indice:{type:'integer'},motivo:cadeia})}});
 
 async function consultarModelo(nome,instrucoes,input,schema){
@@ -63,20 +63,21 @@ module.exports = async function(req,res){
   const status = await autorizar(token);
   if(status!==200)return res.status(status).json({motivo:status===503?'rede':'acesso',erro:'Não foi possível validar o acesso.'});
   if(!process.env.OPENAI_API_KEY?.trim())return res.status(200).json({origem:'catalogo',motivo:'sem-chave'});
-  const {consulta,referencia,candidatos,historico,acao} = req.body||{};
+  const {consulta,referencia,candidatos,historico,acao,fatoVerificado} = req.body||{};
   const busca = texto(consulta,320);
   if(busca.length<2)return res.status(400).json({erro:'Consulta inválida.'});
   const conversa = {consulta:busca,historico:Array.isArray(historico)?
-    historico.slice(-8).map(v=>texto(v,540)).filter(Boolean):[]};
+    historico.slice(-8).map(v=>texto(v,540)).filter(Boolean):[],fatoVerificado:texto(fatoVerificado,1200)};
   if(acao==='interpretar'){
     if(!reservarConsulta(token.uid))return res.status(429).json({motivo:'limite',erro:'Limite temporário de consultas.'});
     try{
       const plano = await consultarModelo('intencao_literaria',
-        'Você atende em uma livraria brasileira. Responda em português e considere o histórico. Para perguntas factuais como ordem de leitura, primeiro ou próximo volume, autor e ano de publicação, use tipo pergunta e dê uma resposta direta e curta. Diferencie ordem de publicação e cronologia quando pertinente. Se a saga ou edição estiver ambígua, pergunte qual é. Se não souber com segurança, diga que não consegue confirmar. Em livroCitado retorne apenas o título de um volume específico que você identificou com segurança, ou texto vazio. Não invente títulos, fontes, preços nem estoque. Para pedidos de recomendações, use tipo recomendacao e resposta e livroCitado vazios. Em titulo coloque apenas o livro de referência explicitamente citado, corrigindo apenas erros de grafia evidentes. Em refinamentos, conserve a referência anterior. Nos temas, use termos curtos para reencontrar gêneros, tom e público no catálogo. Em excluir, coloque somente itens explicitamente rejeitados. Não inclua preço nos termos.',
+        'Você atende em uma livraria brasileira. Responda em português e considere o histórico. Responda a todas as partes da pergunta em uma única resposta. Quando houver fatoVerificado, conserve os dados do catálogo e use tipo pergunta se a pessoa pedir uma explicação adicional, inclusive quando perguntar a razão. Em livrosRelacionados indique até oito títulos publicados em português que atendam ao tema, trama e público do pedido de recomendação. Use livrosRelacionados vazio em perguntas, pedidos de palavras no título e quando não houver títulos seguros. O estoque será verificado separadamente. Para perguntas factuais como ordem de leitura, primeiro ou próximo volume, autor e ano de publicação, use tipo pergunta e dê uma resposta direta e curta. Diferencie ordem de publicação e cronologia quando pertinente. Se a saga ou edição estiver ambígua, pergunte qual é. Se não souber com segurança, diga que não consegue confirmar. Em livroCitado retorne apenas o título de um volume específico que você identificou com segurança, ou texto vazio. Não invente títulos, fontes, preços nem estoque. Para pedidos de recomendações, use tipo recomendacao e resposta e livroCitado vazios. Em titulo coloque apenas o livro de referência explicitamente citado, corrigindo apenas erros de grafia evidentes. Em refinamentos, conserve a referência anterior. Nos temas, use termos curtos para reencontrar gêneros, tom e público no catálogo. Em excluir, coloque somente itens explicitamente rejeitados. Não inclua preço nos termos.',
         conversa,esquemaIntencao);
       return res.status(200).json({origem:'ia',tipo:plano.tipo==='pergunta'?'pergunta':'recomendacao',
         resposta:texto(plano.resposta,650),livroCitado:texto(plano.livroCitado,180),
-        titulo:texto(plano.titulo,100),temas:termosSeguros(plano.temas),excluir:termosSeguros(plano.excluir)});
+        titulo:texto(plano.titulo,100),livrosRelacionados:Array.isArray(plano.livrosRelacionados)?
+          plano.livrosRelacionados.slice(0,8).map(livro=>texto(livro,180)).filter(Boolean):[],temas:termosSeguros(plano.temas),excluir:termosSeguros(plano.excluir)});
     }catch(erro){return res.status(503).json({motivo:erro.motivo||'provedor',erro:'Interpretação indisponível.'});}
   }
   if(!Array.isArray(candidatos) || !candidatos.length || candidatos.length>limiteCandidatos){
@@ -92,7 +93,7 @@ module.exports = async function(req,res){
     const livroBase = {titulo:texto(referencia?.titulo,160),autor:texto(referencia?.autor,100),
       assuntos:texto(referencia?.assuntos,220),sinopse:texto(referencia?.sinopse,850)};
     const selecao = await consultarModelo('selecao_livros',
-      'Você atende em uma livraria brasileira. Considere toda a conversa e priorize o último pedido. Compare gênero, tema, tom, trama e público usando os dados fornecidos. Títulos parecidos são evidência fraca quando a história é diferente. Se pedirem só palavras no nome, use o título. Exclua incompatibilidades explícitas. Use apenas os candidatos enviados. Escolha até oito, com motivo específico apoiado no catálogo para cada um. Não invente trama, idade, páginas ou características ausentes. Use lista vazia se nenhum satisfizer e explique brevemente. No campo resposta resuma a comparação ou faça uma pergunta útil, sem indicar livros fora dos cartões e sem citar preço ou estoque.',
+      'Você atende em uma livraria brasileira. Considere toda a conversa e priorize o último pedido. Compare gênero, tema, tom, trama e público usando os dados fornecidos. Títulos parecidos são evidência fraca quando a história é diferente. Se pedirem só palavras no nome, use o título. Exclua incompatibilidades explícitas. Use apenas os candidatos enviados. Escolha até oito, com motivo específico apoiado nos dados bibliográficos ou em conhecimento seguro sobre o livro identificado por título e autor. Para títulos sem sinopse, use somente características conhecidas dessa obra e omita candidatos incertos. Não invente trama, idade, páginas ou características ausentes. Use lista vazia se nenhum satisfizer e explique brevemente. No campo resposta resuma a comparação ou faça uma pergunta útil, sem indicar livros fora dos cartões e sem citar preço ou estoque.',
       {...conversa,referencia:livroBase,candidatos:livros},esquemaResposta);
     if(!Array.isArray(selecao.sugestoes))throw new Error('Seleção inválida');
     const motivos = Object.create(null);

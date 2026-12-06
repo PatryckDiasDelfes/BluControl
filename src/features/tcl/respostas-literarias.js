@@ -20,9 +20,40 @@ const seriesTcl = [
 function parecePerguntaLiterariaTcl(texto){
   const q = normalizarSimilaresTcl(texto);
   return !/\b(?:parecid\w*|semelhant\w*|estoque|disponivel|recomend\w*)\b/.test(q) &&
-    (/^(?:(?:e )?(?:qual|quais|quem|quando|quantos|quantas|como)|em que)\b/.test(q) ||
+    (/^(?:(?:e )?(?:qual|quais|quem|quando|quantos|quantas|como)|em que|(?:e )?por que)\b/.test(q) ||
       /^(?:e )?(?:o |a )?(?:primeiro|segundo|terceiro|quarto|quinto|sexto|setimo|depois|proximo)\b/.test(q) ||
       /\b(?:ordem|autor|primeiro livro|primeiro volume)\b/.test(q));
+}
+
+function localizarTituloDaConversaTcl(indice,alvo,{aproximar=true}={}){
+  if(!indice || !alvo)return [];
+  const texto = normalizarSimilaresTcl(alvo);
+  const codigo = indice.porCodigo.get(codigoNormalizado(alvo))||
+    indice.porCodigo.get(isbnCanonico(alvo));
+  if(codigo)return [codigo];
+  const semArtigo = valor=>valor.replace(/^(?:o|a|os|as) /,'');
+  const alvoSemArtigo = semArtigo(texto);
+  const titulos = indice.titulosDaConversa ||= indice.produtos.map(produto=>normalizarSimilaresTcl(produto.titulo));
+  const exatos = [];
+  const parciais = [];
+  for(const [i,titulo] of titulos.entries()){
+    if(titulo===texto || semArtigo(titulo)===alvoSemArtigo)exatos.push(indice.produtos[i]);
+    else if(aproximar && texto.length>=5 && (' '+titulo+' ').includes(' '+texto+' '))parciais.push(indice.produtos[i]);
+  }
+  if(exatos.length)return exatos;
+  if(parciais.length)return parciais;
+  if(!aproximar || !podeCorrigirGrafiaTcl(texto) || (indice.produtos.length>4000 && !indice.grafias))return [];
+  const {itens} = encontrarGrafiasTcl(indice,texto);
+  return itens.filter(produto=>normalizarSimilaresTcl(produto.titulo).split(' ').length>=2 || texto.length>=5);
+}
+
+function esclarecerTituloTcl(produtos){
+  const exibir = produtos.slice(0,3).map(p=>p.titulo+(p.isbn?' (ISBN '+p.isbn+')':''));
+  return {resposta:'Encontrei mais de uma opção. Qual delas você procura?\n'+exibir.join('\n'),origem:'catalogo'};
+}
+
+function partesDaPerguntaTcl(consulta){
+  return consulta.split(/(?:\?\s*(?:e\s+)?|[,;]?\s+e\s+)(?=(?:por qu[eê]|como|qual|quais|quem|quando|quanto|quantos|onde|tem|vale|explica|recomenda|sugere)\b)/iu,2);
 }
 
 function responderLiteraturaLocalTcl(consulta,contexto,indice){
@@ -55,7 +86,9 @@ function responderLiteraturaLocalTcl(consulta,contexto,indice){
   }
   if(autor && indice){
     const alvo = q.replace(/^(?:quem escreveu|qual (?:e )?[oa] autor[a]?)\s+(?:(?:do|da|o|a) )?(?:livro )?/,'');
-    const produto = indice.produtos.find(item=>normalizarSimilaresTcl(item.titulo)===alvo);
+    const encontrados = localizarTituloDaConversaTcl(indice,alvo);
+    if(encontrados.length>1)return esclarecerTituloTcl(encontrados);
+    const [produto] = encontrados;
     const nome = produto && sinaisSimilaresTcl(produto,bibliografiaTcl.get(isbnDoProdutoTcl(produto))).autor;
     if(nome)return {resposta:produto.titulo+' tem autoria de '+nome+'.',livroCitado:produto.titulo};
   }
@@ -67,10 +100,10 @@ function responderCatalogoLocalTcl(consulta,indice){
   const q = normalizarSimilaresTcl(consulta);
   const pedido = /^(quanto custa|qual (?:e )?o preco(?: do| da| de)?|onde (?:encontro|fica)(?: o| a)?|quantos exemplares (?:de|do|da)|tem(?: em estoque)?) (.+)$/.exec(q);
   if(!pedido)return null;
-  const alvo = pedido[2];
-  const produto = indice.porCodigo.get(codigoNormalizado(alvo)) ||
-    indice.produtos.find(item=>normalizarSimilaresTcl(item.titulo)===alvo) ||
-    indice.produtos.find(item=>normalizarSimilaresTcl(item.titulo)===alvo.replace(/^o livro /,''));
+  const alvo = pedido[2].replace(/^o livro /,'');
+  const encontrados = localizarTituloDaConversaTcl(indice,alvo);
+  if(encontrados.length>1)return esclarecerTituloTcl(encontrados);
+  const [produto] = encontrados;
   if(!produto)return null;
   const estoque = produto.estoque;
   let resposta;
