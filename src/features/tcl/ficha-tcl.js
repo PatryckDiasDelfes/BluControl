@@ -178,8 +178,8 @@ function renderFichaTcl(ficha,externo=null){
   const dados = campo=>temDadoTcl(produto?.[campo])?produto[campo]:externo?.[campo];
   const titulo = dados('titulo');
   document.getElementById('tcl-titulo-ficha').textContent = titulo||ficha.tituloEspera;
-  document.getElementById('tcl-botao-similares').hidden = !titulo || !indiceTcl;
-  textoOpcionalTcl('tcl-isbn-ficha',isbn?'ISBN '+isbn:'');
+  document.getElementById('tcl-botao-similares').hidden = produto?.tipoProduto==='outro' || !titulo || !indiceTcl;
+  textoOpcionalTcl('tcl-isbn-ficha',produto?.tipoProduto==='outro'?'Outros produtos':isbn?'ISBN '+isbn:'');
   textoOpcionalTcl('tcl-autor-ficha',dados('autor'));
   textoOpcionalTcl('tcl-edicao-ficha',[dados('editora'),dados('ano')].filter(temDadoTcl).join(' · '));
   const capasIsbn = [ficha.isbnValidado,isbnDez(ficha.isbnValidado)].filter(Boolean)
@@ -195,7 +195,7 @@ function renderFichaTcl(ficha,externo=null){
     parDeFichaTcl('Estoque no Dauer',produto.estoque??'—')+
     parDeFichaTcl('Localização',produto.localizacao||'—'):'';
 
-  const campos = {codigoInterno:'Código interno',codigoBarras:'Código de barras',genero:'Gênero',assunto:'Assunto',categoria:'Categoria',edicao:'Edição',
+  const campos = {fabricante:'Fabricante',codigoInterno:'Código interno',codigoBarras:'Código de barras',genero:'Gênero',assunto:'Assunto',categoria:'Categoria',edicao:'Edição',
     paginas:'Páginas',acabamento:'Acabamento',dimensoes:'Dimensões',peso:'Peso'};
   const detalhes = document.getElementById('tcl-ficha');
   detalhes.innerHTML = Object.entries(campos).filter(([campo])=>temDadoTcl(dados(campo)))
@@ -227,7 +227,7 @@ function selecionarBuscaAposFichaTcl(){
 async function abrirFichaTcl(produto,codigoDigitado=''){
   const modal = document.getElementById('tcl-modal');
   const unidade = unidadesCatalogo.find(u=>u.id===document.getElementById('tcl-unidade').value);
-  const isbn = [produto?.isbn,produto?.codigoBarras,produto?.codigo,codigoDigitado].map(isbnCanonico).find(Boolean);
+  const isbn = produto?.tipoProduto==='outro'?'':[produto?.isbn,produto?.codigoBarras,produto?.codigo,codigoDigitado].map(isbnCanonico).find(Boolean);
   cancelarCapasTcl(fichaTclAtual);
   const ficha = fichaTclAtual = {
     produto,isbn:isbn||produto?.isbn,isbnValidado:isbn,unidade,tituloEspera:'Consultando ISBN',capasFalhas:new Set(),

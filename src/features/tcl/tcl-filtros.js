@@ -61,6 +61,7 @@ async function completarFichaBibliograficaTcl(isbn){
 }
 
 function isbnDoProdutoTcl(p){
+  if(p.tipoProduto==='outro')return '';
   return isbnCanonico(p.isbn)||isbnCanonico(p.codigoBarras)||isbnCanonico(p.codigo);
 }
 

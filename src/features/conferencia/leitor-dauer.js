@@ -24,7 +24,7 @@ function linhasDauer(planilha,todasColunas=false){
   if(planilha['!data'])return planilha['!data'];
   const linhas = new Map();
   for(const endereco of Object.keys(planilha)){
-    const celula = (todasColunas?/^([A-Z]+)([1-9]\d*)$/:/^([ABGK])([1-9]\d*)$/).exec(endereco);
+    const celula = (todasColunas?/^([A-Z]+)([1-9]\d*)$/:/^([ABFGHJK])([1-9]\d*)$/).exec(endereco);
     if(!celula)continue;
     const numero = Number(celula[2])-1;
     if(!linhas.has(numero))linhas.set(numero,[]);
@@ -56,6 +56,12 @@ function lerDauer(wb,comPrecos=false){
   for(const aba of wb.SheetNames){
     const planilha = wb.Sheets[aba];
     const linhas = linhasDauer(planilha,comPrecos);
+    // O relatório de mercadorias divide os cabeçalhos em duas linhas.
+    const inicio = linhas.slice(0,20);
+    const mercadoria = inicio.some(l=>cabecalhoDauer(l?.[0]?.v)==='produto' &&
+      ['cod barras','codigo de barras'].includes(cabecalhoDauer(l[5]?.v)) &&
+      cabecalhoDauer(l[7]?.v)==='fabricante') &&
+      inicio.some(l=>['est atual','estoque atual'].includes(cabecalhoDauer(l?.[9]?.v)));
     let cabecalho;
     const colunasDetalhes = comPrecos?colunasDetalhesDoRelatorio(linhas):[];
     const b5 = txt(planilha['!data']?.[4]?.[1]?.v ?? planilha.B5?.v);
@@ -72,14 +78,14 @@ function lerDauer(wb,comPrecos=false){
         itens = undefined;
         continue;
       }
-      const codigo = titulo?codigoDaCelula(linha[6]):'';
-      if(comPrecos && codigo && cabecalho?.saldo===9 && cabecalho.deslocamento==null){
+      const codigo = titulo?codigoDaCelula(linha[mercadoria?5:6]):'';
+      if(!mercadoria && comPrecos && codigo && cabecalho?.saldo===9 && cabecalho.deslocamento==null){
         // Nos relatórios com o cabeçalho em J, a coluna de dados pode estar em J ou K.
         if(quantidadeDoRelatorioDauer(linha[9]?.v)!==null)cabecalho.deslocamento = 0;
         else if(!txt(linha[9]?.v) && quantidadeDoRelatorioDauer(linha[10]?.v)!==null)cabecalho.deslocamento = 1;
       }
-      const colunaSaldo = cabecalho?.saldo===9 && cabecalho.deslocamento===0?9:10;
-      const qtd = codigo?quantidadeDoRelatorioDauer(linha[colunaSaldo]?.v):null;
+      const colunaSaldo = mercadoria?9:cabecalho?.saldo===9 && cabecalho.deslocamento===0?9:10;
+      const qtd = codigo?quantidadeDoRelatorioDauer(linha[colunaSaldo]?.v,mercadoria):null;
       if(!codigo || qtd===null){
         if(comPrecos)cabecalho = cabecalhoDoRelatorioDauer(linha)||cabecalho;
         continue;
@@ -91,7 +97,9 @@ function lerDauer(wb,comPrecos=false){
         if(!precos.has(codigo))precos.set(codigo,preco);
         else if(precos.get(codigo)!==preco)precos.set(codigo,null);
       }
-      if(colunasDetalhes.length && !detalhes.has(codigo)){
+      if(mercadoria && comPrecos){
+        detalhes.set(codigo,{tipoProduto:'outro',fabricante:txt(linha[7]?.v)});
+      }else if(colunasDetalhes.length && !detalhes.has(codigo)){
         const campos = Object.fromEntries(colunasDetalhes.map(([nome,j])=>[nome,txt(linha[j]?.v)]).filter(([,v])=>v));
         if(Object.keys(campos).length)detalhes.set(codigo,campos);
       }
@@ -108,12 +116,12 @@ function lerDauer(wb,comPrecos=false){
       if(existente){
         existente.qtd += qtd;
         existente.repetido = true;
-      }else itens.set(codigo,{codigo,titulo,qtd,repetido:false});
+      }else itens.set(codigo,{codigo,titulo,qtd,repetido:false,...(mercadoria?{tipoProduto:'outro'}:{})});
     }
   }
   if(!sessoes.size){
     if(semLocalizacao)throw new Error('Os produtos estão sem localização. Confira os cabeçalhos “Localização:” ou a célula B5.');
-    throw new Error('Nenhum produto válido nas colunas A, G e K.');
+    throw new Error('Nenhum produto válido no relatório Dauer. Confira produto, código de barras e estoque atual.');
   }
   const ordenar = new Intl.Collator('pt-BR').compare;
   return {sessoes:[...sessoes.values()].map(({secao,itens})=>({
@@ -166,11 +174,11 @@ function indiceCabecalhoDauer(cab,campo){
   return nome?nomes.indexOf(nome):-1;
 }
 
-function quantidadeDoRelatorioDauer(valor){
+function quantidadeDoRelatorioDauer(valor,aceitaNegativo=false){
   if(!txt(valor))return null;
   const qtd = num(typeof valor==='string' && /^\d{1,3}(\.\d{3})+$/.test(valor.trim())
     ? valor.trim().replace(/\./g,'') : valor);
-  return Number.isInteger(qtd) && qtd>=0?qtd:null;
+  return Number.isSafeInteger(qtd) && (aceitaNegativo || qtd>=0)?qtd:null;
 }
 
 function cabecalhoDoRelatorioDauer(linha){
@@ -246,7 +254,7 @@ function catalogoPorLocalizacao(wb){
   const {sessoes,semLocalizacao,precos,detalhes} = lerDauer(wb,true);
   for(const {secao,itens:produtos} of sessoes){
     for(const item of produtos)itens.push({codigo:item.codigo,titulo:item.titulo,codigoBarras:item.codigo,
-      estoque:item.qtd,localizacao:secao,repetido:item.repetido,...(/^97[89]\d{10}$/.test(item.codigo)?{isbn:item.codigo}:{}),
+      estoque:item.qtd,localizacao:secao,repetido:item.repetido,...(item.tipoProduto!=='outro' && /^97[89]\d{10}$/.test(item.codigo)?{isbn:item.codigo}:{}),
       ...detalhes.get(item.codigo),...(precos.get(item.codigo)!=null?{preco:precos.get(item.codigo)}:{})});
   }
   return {itens,erros:semLocalizacao+[...precos.values()].filter(v=>v===null).length,porLocalizacao:true};

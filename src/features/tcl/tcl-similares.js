@@ -44,6 +44,7 @@ function ranquearSimilaresTcl(produtos,consulta,base,metadados,termosExcluidos=[
   const contar = (termos,campo)=>termos.reduce((total,t)=>total+Number(campo.has(t)),0);
   const resultados = [];
   for(const produto of produtos){
+    if(produto.tipoProduto==='outro')continue;
     if(!(Number(produto.estoque)>0) || !produto.titulo || produto.codigo===base?.codigo)continue;
     const titulo = normalizarSimilaresTcl(produto.titulo);
     if(titulo===tituloBase)continue;

@@ -1855,8 +1855,8 @@ async function importar(arquivos){
         }
         const mensagens = duplicadas.map(nome=>'✕ '+nome+' · já incluída por outro arquivo neste lote.');
         for(const {secao,itens,repetidos} of novas){
-          mensagens.push('✓ '+secao+' · '+itens.length+' ISBNs'+
-            (repetidos?' · ALERTA em '+repetidos+' ISBN(s) repetido(s) nas linhas':''));
+          mensagens.push('✓ '+secao+' · '+itens.length+(itens.every(i=>i.tipoProduto==='outro')?' outros produtos':' ISBNs')+
+            (repetidos?' · ALERTA em '+repetidos+' código(s) repetido(s) nas linhas':''));
         }
         if(semLocalizacao)mensagens.push('⚠ '+semLocalizacao+' linha(s) sem localização foram ignoradas.');
         log.append(document.createTextNode(file.name+' · '+novas.length+' seção(ões) para importar\n'+mensagens.join('\n')+'\n'));

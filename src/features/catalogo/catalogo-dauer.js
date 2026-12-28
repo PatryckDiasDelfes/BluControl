@@ -13,7 +13,7 @@ const indicesTcl = new WeakMap();
 const cacheCatalogos = new Map();
 const cachePartesTcl = new Map();
 const colunasIndiceTcl = ['codigo','titulo','preco','estoque','localizacao','autor','editora','categoria','genero','assunto',
-  'isbn','codigoBarras','codigoInterno'];
+  'isbn','codigoBarras','codigoInterno','tipoProduto','fabricante'];
 
 function* registrosDoIndiceTcl(produtos,partes){
   let posicao = 0;
@@ -572,7 +572,7 @@ async function prepararBuscaTcl(produtos,aindaAtual){
       const isbn = campo!=='codigoInterno' && /^\d{9}[\dX]$/.test(codigo)?isbnCanonico(codigo):'';
       if(isbn && !porCodigo.has(isbn))porCodigo.set(isbn,produto);
     }
-    textos.push(textoDeBusca([produto.titulo,produto.autor,produto.editora,produto.categoria,
+    textos.push(textoDeBusca([produto.titulo,produto.fabricante,produto.autor,produto.editora,produto.categoria,
       produto.codigo,produto.isbn,produto.codigoBarras,produto.codigoInterno].join('\u0000')));
   }
   const indice = {produtos,textos,porId,porCodigo,consulta:null,resultados:produtos};
@@ -631,7 +631,7 @@ function renderTcl(){
   document.getElementById('tcl-status').textContent = itens.length?(itens.length===1?'1 produto encontrado.':itens.length.toLocaleString('pt-BR')+' produtos encontrados.'):preparando?'Buscando variações de grafia…':'Nenhum produto encontrado.';
   document.getElementById('tcl-resultados').innerHTML = paginar('pag-tcl',itens,50,JSON.stringify([versaoTcl,q,filtros]))
     .map(p=>{
-      const autor = p.autor||bibliografiaTcl.get(isbnDoProdutoTcl(p))?.autor;
+      const autor = p.tipoProduto==='outro'?['Outros produtos',p.fabricante].filter(Boolean).join(' · '):p.autor||bibliografiaTcl.get(isbnDoProdutoTcl(p))?.autor;
       const estoque = p.estoque==null?'—':p.estoque;
       const saldo = Number(p.estoque)>0?'disponivel':p.estoque==null?'desconhecido':'zerado';
       return `<tr>
@@ -640,7 +640,7 @@ function renderTcl(){
         <td data-rotulo="Preço" class="tcl-preco-linha">${formatarPrecoTcl(p.preco)}</td>
         <td data-rotulo="Estoque"><span class="tcl-saldo" data-saldo="${saldo}">${esc(estoque)}</span></td>
         <td data-rotulo="Localização">${esc(p.localizacao||'—')}</td>
-        <td data-rotulo="ISBN"><code>${esc(isbnDoProdutoTcl(p)||p.isbn||'—')}</code></td>
+        <td data-rotulo="ISBN"><code>${esc(p.tipoProduto==='outro'?p.codigoBarras:isbnDoProdutoTcl(p)||p.isbn||'—')}</code></td>
       </tr>`;
     }).join('')||(preparando?'<tr><td colspan="5" class="empty">Buscando variações de grafia…</td></tr>':
       '<tr class="tcl-sem-resultado"><td colspan="5">Nenhum produto corresponde à busca. '+
@@ -743,7 +743,7 @@ async function lerSessoesDaBase(unidade,pendentes){
       await new Promise(resolver=>setTimeout(resolver,0));
       limite = performance.now()+8;
     }
-    if(!Number.isSafeInteger(produto.estoque) || produto.estoque<0){semSaldo++;continue;}
+    if(!Number.isSafeInteger(produto.estoque) || (produto.estoque<0 && produto.tipoProduto!=='outro')){semSaldo++;continue;}
     let distribuicao = produto.distribuicao||[];
     if(!distribuicao.length){
       const indefinido = !produto.localizacao || produto.localizacao.includes(' / ');
@@ -751,7 +751,7 @@ async function lerSessoesDaBase(unidade,pendentes){
       distribuicao = [{localizacao:indefinido?'Localização a revisar':produto.localizacao,estoque:produto.estoque}];
     }
     for(const posicao of distribuicao){
-      if(!Number.isSafeInteger(posicao.estoque) || posicao.estoque<0){semSaldo++;continue;}
+      if(!Number.isSafeInteger(posicao.estoque) || (posicao.estoque<0 && produto.tipoProduto!=='outro')){semSaldo++;continue;}
       const secao = posicao.localizacao||'Localização a revisar';
       const chave = nomeNormalizado(secao);
       if(pendentes && !pendentes.has(chave))continue;
@@ -765,7 +765,7 @@ async function lerSessoesDaBase(unidade,pendentes){
         encontrado.qtd += posicao.estoque;
         encontrado.repetido = true;
       }else{
-        destino.porCodigo.set(codigo,{codigo,titulo:produto.titulo,qtd:posicao.estoque,repetido});
+        destino.porCodigo.set(codigo,{codigo,titulo:produto.titulo,qtd:posicao.estoque,repetido,...(produto.tipoProduto==='outro'?{tipoProduto:'outro'}:{})});
         destino.repetidos += Number(repetido);
       }
       destino.exemplares += posicao.estoque;
