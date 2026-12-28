@@ -146,8 +146,8 @@
               <label>Autor <select id="tcl-autor" onchange="renderTcl()"><option value="">Todos os autores</option></select></label>
               <label>Editora <select id="tcl-editora" onchange="renderTcl()"><option value="">Todas as editoras</option></select></label>
               <label>Seção <select id="tcl-sessao" onchange="renderTcl()"><option value="">Todas as seções</option></select></label>
-              <label>Gênero <input type="search" id="tcl-genero" oninput="programarBuscaTcl()"></label>
-              <label>Assunto <input type="search" id="tcl-assunto" oninput="programarBuscaTcl()"></label>
+              <label>Gênero <select id="tcl-genero" onchange="renderTcl()"><option value="">Todos os gêneros</option></select></label>
+              <label>Assunto <select id="tcl-assunto" onchange="renderTcl()"><option value="">Todos os assuntos</option></select></label>
             </div>
             <div class="row-btn"><button class="btn sec btn-sm" type="button" onclick="limparFiltrosTcl()">Limpar filtros</button><button class="btn sec btn-sm" id="tcl-enriquecer" type="button" onclick="enriquecerResultadosTcl()">Completar dados por ISBN</button></div>
             <p class="ajuda" id="tcl-dados-filtros" role="status">Complete gênero, assunto e sinopse por ISBN. O lote começa pelos títulos mais consultados neste navegador.</p>

@@ -282,7 +282,7 @@ async function verifyCatalogDeletion(page, list) {
   await page.locator('#nav-fonte').click();
   const history = page.locator('#historico-catalogo');
   const buffer = Buffer.from(await replacementWithPrices(page));
-  await history.getByRole('button', { name: 'Excluir versão' }).click();
+  await history.getByRole('button', { name: 'Substituir base' }).click();
   const status = page.locator('#catalogo-historico-estado');
   await expect(status).toContainText('Publique uma nova base para a mesma unidade');
   const active = await page.evaluate(async () => (await repositorioDauer.unidades())[0]);
@@ -389,6 +389,28 @@ async function verifyRoleSwitch(page, adminEmail) {
   console.log('A troca para a gestão preserva o identificador da estação ao voltar ao modo operador.');
 }
 
+async function verifyBaseDeletion(page,list){
+  await page.locator('#nav-config').click();
+  await page.locator('#nav-fonte').click();
+  const button = page.getByRole('button',{name:'Excluir base',exact:true});
+  const active = await page.evaluate(async ()=>(await repositorioDauer.unidades())[0]);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await button.click();
+  await expect(button).toBeEnabled();
+  assert.equal(await page.evaluate(async ()=>(await repositorioDauer.unidades())[0].versao),active.versao);
+  page.once('dialog',dialog=>dialog.accept());
+  await button.click();
+  await expect(page.locator('#catalogo-historico-estado')).toContainText('Base excluída',{timeout:15000});
+  const result = await page.evaluate(async ({active,list})=>{
+    const ref = repositorioDauer.colecao().doc(active.id).collection('versoes').doc(active.versao);
+    const dados = await listaRef(list).collection('sessoes').get(servidor);
+    return [(await repositorioDauer.unidades()).length,(await ref.collection('partes').get(servidor)).size,
+      (await ref.collection('indiceTcl').get(servidor)).size,dados.size===2];
+  },{active,list});
+  assert.deepEqual(result,[0,0,0,true]);
+  console.log('Cancelamento e exclusão integral da base confirmados.');
+}
+
 async function main() {
   const server = createServer(async (req, res) => {
     try {
@@ -418,6 +440,7 @@ async function main() {
     await finalizeList(admin.page, list);
     await verifyFuros(admin.page);
     await verifyOperatorChat(worker.page);
+    await verifyBaseDeletion(admin.page,list);
     await verifyRoleSwitch(worker.page, adminEmail);
   } finally {
     await browser?.close();

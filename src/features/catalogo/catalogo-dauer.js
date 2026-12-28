@@ -73,9 +73,9 @@ function rotuloUnidadeCatalogo(unidade,limite=Infinity){
 
 const repositorioDauer = {
   colecao(){return db.collection('catalogosDauer');},
-  async unidades(){
+  async unidades(incluirBaixas=false){
     const snap = await this.colecao().get(servidor);
-    return snap.docs.map(doc=>({id:doc.id,...doc.data()})).sort((a,b)=>rotuloUnidadeCatalogo(a).localeCompare(rotuloUnidadeCatalogo(b),'pt-BR'));
+    return snap.docs.filter(doc=>incluirBaixas || !doc.get('baixaDe')).map(doc=>({id:doc.id,...doc.data()})).sort((a,b)=>rotuloUnidadeCatalogo(a).localeCompare(rotuloUnidadeCatalogo(b),'pt-BR'));
   },
   async produtos(unidade,guardarNoNavegador=false){
     if(!unidade?.versao)return [];
@@ -152,7 +152,10 @@ const repositorioDauer = {
       gravarPartes(nova.collection('indiceTcl'),versao,indice.map(parte=>parte.dados))]);
     await db.runTransaction(async tx=>{
       const atual = await tx.get(ref);
-      if((atual.data()?.versao||null)!==anterior)throw new Error('Outro administrador publicou esta unidade. Gere uma nova prévia.');
+      if(atual.data()?.baixaDe && !anterior){
+        const baixa = await tx.get(ref.collection('versoes').doc(atual.get('baixaDe')));
+        if(!baixa.get('excluidaEm'))throw new Error('Conclua a exclusão da base antes de importar novamente.');
+      }else if((atual.data()?.versao||null)!==anterior)throw new Error('Outro administrador publicou esta unidade. Gere uma nova prévia.');
       const publicacao = {nome,...(cnpj?{cnpj}:{}),versao,partes:partes.length,partesIndice:indice.length,total:produtos.length,at:timestamp(),uid:ME.uid,autor:ME.nome};
       tx.set(nova,{...publicacao,arquivo,resumo});
       tx.set(ref,publicacao);
@@ -406,19 +409,93 @@ async function renderFonteDados(){
   if(!pode('admin'))return;
   const corpo = document.getElementById('historico-catalogo');
   try{
-    const unidades = await repositorioDauer.unidades();
+    const unidades = await repositorioDauer.unidades(true);
     const versoes = await Promise.all(unidades.map(async u=>{
+      if(u.baixaDe){
+        const anterior = await repositorioDauer.colecao().doc(u.id).collection('versoes').doc(u.baixaDe).get(servidor);
+        return anterior.get('excluidaEm')?[]:[{...u,unidadeId:u.id}];
+      }
       const snap = await repositorioDauer.colecao().doc(u.id).collection('versoes').orderBy('at','desc').limit(20).get(servidor);
-      return snap.docs.map(d=>({...d.data(),unidadeId:u.id,ativa:u.versao===d.id,versao:d.id}));
+      return snap.docs.filter(d=>!d.get('baixaDe')).map(d=>({...d.data(),unidadeId:u.id,ativa:u.versao===d.id,versao:d.id}));
     }));
     corpo.innerHTML = versoes.flat().map(v=>{
-      const restaurar = v.ativa || v.excluindo?'':`<button type="button" class="btn sec btn-sm" onclick="restaurarVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">Restaurar</button>`;
-      const excluir = v.excluidaEm?'':`<button type="button" class="btn sec btn-sm" onclick="excluirVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">${v.excluindo?'Concluir exclusão':'Excluir versão'}</button>`;
+      const apagarBase = v.ativa || v.baixaDe?`<button type="button" class="btn sec btn-sm" onclick="excluirBaseDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">${v.baixaDe?'Concluir exclusão da base':'Excluir base'}</button>`:'';
+      if(v.baixaDe)return `<tr><td>${esc(rotuloUnidadeCatalogo(v))}</td><td colspan="5">Exclusão pendente ${apagarBase}</td></tr>`;
+      const restaurar = v.ativa || v.excluindo || v.excluidaEm?'':`<button type="button" class="btn sec btn-sm" onclick="restaurarVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">Restaurar</button>`;
+      const excluir = v.excluidaEm?'':`<button type="button" class="btn sec btn-sm" onclick="excluirVersaoDauer(${arg(v.unidadeId)},${arg(v.versao)},this)">${v.excluindo?'Concluir exclusão':v.ativa?'Substituir base':'Excluir versão'}</button>`;
       const atualizar = v.ativa?`<button type="button" class="btn sec btn-sm" onclick="prepararAtualizacaoDauer(${arg(v.nome)},${arg(v.cnpj||'')})">Atualizar base</button>`:'';
       const situacao = v.ativa?'Ativa':v.excluidaEm?'Excluída':v.excluindo?'Exclusão pendente':'Anterior';
-      return `<tr><td>${esc(rotuloUnidadeCatalogo(v))}</td><td>${esc(v.arquivo)}</td><td>${esc(v.autor)}</td><td>${v.at?dataBr.format(dataMs(v.at)):'—'}</td><td>${v.total}</td><td>${situacao}<div class="row-btn">${atualizar}${restaurar}${excluir}</div></td></tr>`;
+      return `<tr><td>${esc(rotuloUnidadeCatalogo(v))}</td><td>${esc(v.arquivo)}</td><td>${esc(v.autor)}</td><td>${v.at?dataBr.format(dataMs(v.at)):'—'}</td><td>${v.total}</td><td>${situacao}<div class="row-btn">${atualizar}${restaurar}${excluir}${apagarBase}</div></td></tr>`;
     }).join('')||'<tr><td colspan="6">Nenhuma publicação.</td></tr>';
   }catch(erro){corpo.innerHTML = `<tr><td colspan="6">${esc(mensagemErro(erro))}</td></tr>`;}
+}
+
+// O Firestore só permite apagar partes de versões substituídas.
+// A nova versão contém um único recibo administrativo, sem produtos.
+async function registrarBaixaDauer(ref,versao){
+  const recibo = ref.collection('versoes').doc();
+  return db.runTransaction(async tx=>{
+    const atual = await tx.get(ref);
+    if(!atual.exists || atual.get('versao')!==versao)throw new Error('A base mudou. Confira a versão e tente novamente.');
+    if(atual.get('baixaDe'))return atual.get('baixaDe');
+    const baixa = {nome:atual.get('nome'),cnpj:atual.get('cnpj')||'',versao:recibo.id,baixaDe:versao,
+      partes:1,total:1,partesIndice:0,uid:ME.uid,autor:ME.nome,at:timestamp()};
+    tx.set(recibo.collection('partes').doc(recibo.id+'_0'),{
+      indice:0,versao:recibo.id,dados:JSON.stringify([{baixaDe:versao}])
+    });
+    tx.set(recibo,{...baixa,arquivo:'Registro de exclusão'});
+    tx.set(ref,baixa);
+    return versao;
+  });
+}
+
+async function apagarVersoesDauer(ref,ultima){
+  const versoes = ref.collection('versoes');
+  const snap = await versoes.get(servidor);
+  // A antiga versão ativa é o marcador de conclusão, sempre apagada por último.
+  const alvos = snap.docs.filter(d=>!d.get('baixaDe') && !d.get('excluidaEm'));
+  alvos.sort((a,b)=>Number(a.id===ultima)-Number(b.id===ultima));
+  for(const doc of alvos){
+    if(!doc.get('excluindo'))await doc.ref.update({excluindo:true});
+    await Promise.all(['partes','indiceTcl'].map(nome=>apagarColecao(doc.ref.collection(nome))));
+    await doc.ref.update({excluidaEm:timestamp()});
+  }
+}
+
+async function excluirBaseDauer(id,versao,botao){
+  if(!exigirPermissao('admin') || botao.disabled)return;
+  const estado = document.getElementById('catalogo-historico-estado');
+  const ref = repositorioDauer.colecao().doc(id);
+  botao.disabled = true;
+  try{
+    const atual = await ref.get(servidor);
+    if(!atual.exists || atual.get('versao')!==versao)throw new Error('A base mudou. Confira a versão e tente novamente.');
+    const nome = rotuloUnidadeCatalogo(atual.data());
+    if(!confirm('Excluir definitivamente a base de '+nome+'?\n\nTodos os produtos e índices de TODAS as versões desta unidade serão apagados. A base sairá do TCL, de Furos e das novas conferências. Conferências já importadas serão mantidas.\n\nEsta ação não pode ser desfeita.'))return;
+    estado.textContent = 'Excluindo base de '+nome+'…';
+    const ultima = await registrarBaixaDauer(ref,versao);
+    invalidarPreviaCatalogo();
+    cacheCatalogos.clear();
+    cachePartesTcl.clear();
+    unidadesCatalogo = unidadesCatalogo.filter(u=>u.id!==id);
+    if(document.getElementById('tcl-unidade').value===id){
+      tokenTcl++;
+      indiceTcl = versaoTcl = null;
+      document.getElementById('tcl-resultados').replaceChildren();
+    }
+    const chave = [firebase.app().options.projectId,ME.uid,id];
+    for(const k of [chave,['indice',...chave]]){
+      await operarCacheTcl('readwrite',store=>store.delete(JSON.stringify(k))).catch(()=>{});
+    }
+    await apagarVersoesDauer(ref,ultima);
+    registrarAuditoria('Base Dauer excluída · '+nome+' · '+ultima);
+    estado.textContent = 'Base excluída · '+nome+'. Conferências importadas preservadas.';
+  }catch(erro){
+    estado.textContent = mensagemErro(erro)+' Se a exclusão estiver pendente, use “Concluir exclusão da base”.';
+  }finally{
+    botao.disabled = false;
+    await renderFonteDados();
+  }
 }
 
 async function excluirVersaoDauer(id,versao,botao){
@@ -466,7 +543,7 @@ async function restaurarVersaoDauer(id,versao,botao){
   const ref = repositorioDauer.colecao().doc(id);
   try{
     const [atual,alvo] = await Promise.all([ref.get(servidor),ref.collection('versoes').doc(versao).get(servidor)]);
-    if(!atual.exists || !alvo.exists || alvo.get('excluindo'))throw new Error('Esta versão não está mais disponível.');
+    if(!atual.exists || atual.get('baixaDe') || !alvo.exists || alvo.get('baixaDe') || alvo.get('excluindo'))throw new Error('Esta versão não está mais disponível.');
     if(atual.get('versao')===versao){estado.textContent='Esta versão já está ativa.';return;}
     const produtos = await repositorioDauer.produtos({id,...alvo.data(),versao});
     if(!produtos.length || produtos.length!==alvo.get('total'))throw new Error('A versão selecionada está incompleta.');
@@ -535,6 +612,7 @@ async function carregarTcl(){
     indiceTcl = indice;
     inserirSessoesTcl(indiceTcl);
     inserirFabricantesTcl(indiceTcl);
+    atualizarTemasTcl();
     preencherListaTcl(indiceTcl,'autor','Todos os autores');
     preencherListaTcl(indiceTcl,'editora','Todas as editoras');
     versaoTcl = chave;

@@ -84,3 +84,23 @@ test('Autor e editora por unidade, sem correspondências parciais',()=>{
   listar({produtos:[]},'editora','Todas');
   assert.equal(select.value,'');
 });
+
+test('Listas de temas usam apenas os produtos da unidade e combinam gênero e assunto',()=>{
+  const select = {value:'',replaceChildren({opcoes}){this.opcoes=opcoes;}};
+  const txt = v=>String(v??'').trim();
+  const {listar,filtrar} = new Function('document','Option','txt','textoDeBusca','isbnCanonico',
+    fs.readFileSync('src/features/tcl/tcl-filtros.js','utf8')+
+    ';bibliografiaTcl.set("123",{assunto:"Arte"});return {listar:preencherListaTcl,filtrar:filtrarDetalhesTcl}')(
+    documentoLista(select),class {constructor(text){this.text=text;}},txt,v=>txt(v).toLowerCase(),txt);
+  const produtos = [{genero:'Drama',assunto:'Amor'},{genero:'DRAMA',assunto:'Amor à vida'},
+    {codigo:'123',categoria:'Brasil'},{genero:'Drama histórico',assunto:'Amor'}];
+  listar({produtos},'genero','Todos');
+  assert.deepEqual(select.opcoes.map(o=>o.text),['Todos','Drama','Drama histórico']);
+  listar({produtos},'assunto','Todos');
+  assert.deepEqual(select.opcoes.map(o=>o.text),['Todos','Amor','Amor à vida','Arte','Brasil']);
+  assert.deepEqual(filtrar(produtos,{genero:'drama',assunto:'amor'}),[produtos[0]]);
+  select.value='arte';
+  listar({produtos:[produtos[0]]},'assunto','Todos');
+  assert.equal(select.value,'');
+  assert.equal(select.opcoes.length,2);
+});

@@ -1,11 +1,12 @@
 const bibliografiaTcl = new Map();
-let recuperacaoBibliografia;
+let recuperacaoBibliografia, timerTemasTcl;
 const camposFiltroTcl = ['tipo','fabricante','autor','editora','sessao','genero','assunto'];
 
 function recuperarBibliografiaTcl(){
   recuperacaoBibliografia ||= operarCacheTcl('readonly',store=>store.getAll(),'bibliografia').then(itens=>{
     for(const item of itens)if(!bibliografiaTcl.has(item.isbn))bibliografiaTcl.set(item.isbn,item);
     if(indiceTcl){indiceTcl.preparacaoGrafias = null;indiceTcl.grafias = null;indiceTcl.ultimaGrafia = null;}
+    atualizarTemasTcl();
     renderTcl();
   }).catch(()=>{});
   return recuperacaoBibliografia;
@@ -24,6 +25,10 @@ function guardarBibliografiaTcl(isbn,livro){
     if(typeof valor==='string' && valor)registro[campo] = valor.slice(0,campo==='sinopse'?1400:400);
   }
   gravarBibliografiaTcl(registro);
+  if(indiceTcl && (registro.genero!==anterior.genero || registro.assunto!==anterior.assunto)){
+    clearTimeout(timerTemasTcl);
+    timerTemasTcl = setTimeout(atualizarTemasTcl,500);
+  }
   if(indiceTcl && registro.autor!==anterior.autor){
     indiceTcl.preparacaoGrafias = null;indiceTcl.grafias = null;
     indiceTcl.ultimaGrafia = null;
@@ -77,6 +82,17 @@ function inserirSessoesTcl(indice){
   if(opcoes.includes(valor))select.value = valor;
 }
 
+function temasProdutoTcl(p,campo){
+  const meta = bibliografiaTcl.size?bibliografiaTcl.get(isbnDoProdutoTcl(p)):null;
+  return campo==='genero'?[p.genero,meta?.genero]:[p.assunto,p.categoria,meta?.assunto];
+}
+
+function atualizarTemasTcl(){
+  if(!indiceTcl)return;
+  preencherListaTcl(indiceTcl,'genero','Todos os gêneros');
+  preencherListaTcl(indiceTcl,'assunto','Todos os assuntos');
+}
+
 function inserirFabricantesTcl(indice){
   preencherListaTcl(indice,'fabricante','Todos os fabricantes');
 }
@@ -86,6 +102,14 @@ function preencherListaTcl(indice,campo,titulo){
   const anterior = select.value;
   const nomes = new Map();
   for(const produto of indice.produtos){
+    if(campo==='genero' || campo==='assunto'){
+      for(const valor of temasProdutoTcl(produto,campo)){
+        const nome = txt(valor);
+        const chave = textoDeBusca(nome);
+        if(chave && !nomes.has(chave))nomes.set(chave,nome);
+      }
+      continue;
+    }
     if((produto.tipoProduto==='outro')!==(campo==='fabricante'))continue;
     const nome = txt(produto[campo]);
     const chave = textoDeBusca(nome);
@@ -125,11 +149,8 @@ function filtrarDetalhesTcl(produtos,filtros,apenasLocal=false){
     if(filtros.autor && textoDeBusca(p.autor)!==filtros.autor)return false;
     if(filtros.editora && textoDeBusca(p.editora)!==filtros.editora)return false;
     if(apenasLocal || (!filtros.genero && !filtros.assunto))return true;
-    const meta = bibliografiaTcl.get(isbnDoProdutoTcl(p));
-    const valores = {
-      genero:[p.genero,meta?.genero],assunto:[p.assunto,p.categoria,meta?.assunto]
-    };
-    return Object.entries(valores).every(([campo,opcoes])=>!filtros[campo] || opcoes.some(v=>textoDeBusca(v).includes(filtros[campo])));
+    return ['genero','assunto'].every(campo=>!filtros[campo] ||
+      temasProdutoTcl(p,campo).some(v=>textoDeBusca(v)===filtros[campo]));
   });
 }
 
