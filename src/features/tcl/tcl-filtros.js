@@ -1,6 +1,6 @@
 const bibliografiaTcl = new Map();
 let recuperacaoBibliografia;
-const camposFiltroTcl = ['tipo','autor','editora','sessao','genero','assunto'];
+const camposFiltroTcl = ['tipo','fabricante','autor','editora','sessao','genero','assunto'];
 
 function recuperarBibliografiaTcl(){
   recuperacaoBibliografia ||= operarCacheTcl('readonly',store=>store.getAll(),'bibliografia').then(itens=>{
@@ -77,6 +77,17 @@ function inserirSessoesTcl(indice){
   if(opcoes.includes(valor))select.value = valor;
 }
 
+function alterarTipoTcl(){
+  const outros = document.getElementById('tcl-tipo').value==='outro';
+  for(const campo of ['fabricante','autor','editora']){
+    const entrada = document.getElementById('tcl-'+campo);
+    const oculto = campo==='fabricante'?!outros:outros;
+    entrada.parentElement.hidden = oculto;
+    if(oculto)entrada.value = '';
+  }
+  renderTcl();
+}
+
 function filtrosAtuaisTcl(){
   return Object.fromEntries(camposFiltroTcl.map(campo=>[campo,textoDeBusca(document.getElementById('tcl-'+campo).value)]));
 }
@@ -86,6 +97,7 @@ function filtrarDetalhesTcl(produtos,filtros,apenasLocal=false){
   return produtos.filter(p=>{
     if(filtros.tipo && (p.tipoProduto || 'livro')!==filtros.tipo)return false;
     if(filtros.sessao && !sessoesDoProdutoTcl(p).some(s=>textoDeBusca(s)===filtros.sessao))return false;
+    if(filtros.fabricante && !textoDeBusca(p.fabricante).includes(filtros.fabricante))return false;
     if(apenasLocal)return true;
     const meta = bibliografiaTcl.get(isbnDoProdutoTcl(p));
     const valores = {
@@ -98,7 +110,7 @@ function filtrarDetalhesTcl(produtos,filtros,apenasLocal=false){
 
 function limparFiltrosTcl(){
   for(const campo of camposFiltroTcl)document.getElementById('tcl-'+campo).value = '';
-  renderTcl();
+  alterarTipoTcl();
 }
 
 async function enriquecerResultadosTcl(){

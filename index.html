@@ -136,12 +136,13 @@
             <summary>Filtros do catálogo</summary>
             <div class="filtros-sessoes filtros-revisao tcl-filtros-campos">
               <label>Tipo de produto
-                <select id="tcl-tipo" onchange="renderTcl()">
+                <select id="tcl-tipo" onchange="alterarTipoTcl()">
                   <option value="">Todos</option>
                   <option value="livro">Livros</option>
                   <option value="outro">Outros produtos</option>
                 </select>
               </label>
+              <label hidden>Fabricante <input type="search" id="tcl-fabricante" oninput="programarBuscaTcl()"></label>
               <label>Autor <input type="search" id="tcl-autor" oninput="programarBuscaTcl()"></label>
               <label>Editora <input type="search" id="tcl-editora" oninput="programarBuscaTcl()"></label>
               <label>Seção <select id="tcl-sessao" onchange="renderTcl()"><option value="">Todas as seções</option></select></label>
