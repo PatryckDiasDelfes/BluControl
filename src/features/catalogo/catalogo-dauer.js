@@ -535,6 +535,8 @@ async function carregarTcl(){
     indiceTcl = indice;
     inserirSessoesTcl(indiceTcl);
     inserirFabricantesTcl(indiceTcl);
+    preencherListaTcl(indiceTcl,'autor','Todos os autores');
+    preencherListaTcl(indiceTcl,'editora','Todas as editoras');
     versaoTcl = chave;
     carregandoTcl = false;
     if(telaAtual!=='tcl'){codigoPendenteTcl=null;return;}

@@ -45,11 +45,15 @@ test('TCL filtra por tipo, combina com seção e volta a Todos',()=>{
   assert.deepEqual(resultado(),produtos);
 });
 
+function documentoLista(select){
+  return {getElementById:()=>select,createDocumentFragment:()=>({opcoes:[],append(o){this.opcoes.push(o);}})};
+}
+
 test('Fabricantes da unidade em ordem, sem vazios ou duplicatas',()=>{
-  const select = {value:'',replaceChildren(...opcoes){this.opcoes=opcoes;}};
+  const select = {value:'',replaceChildren({opcoes}){this.opcoes=opcoes;}};
   const listar = new Function('document','Option','txt','textoDeBusca',
     fs.readFileSync('src/features/tcl/tcl-filtros.js','utf8')+';return inserirFabricantesTcl')(
-    {getElementById:()=>select},class {constructor(text,value){this.text=text;this.value=value;}},
+    documentoLista(select),class {constructor(text,value){this.text=text;this.value=value;}},
     v=>String(v??'').trim(),v=>v.toLowerCase());
   const unidade = (...nomes)=>({produtos:nomes.map(fabricante=>({tipoProduto:'outro',fabricante}))});
   listar(unidade('Zeta',' Alfa ','ALFA',undefined,''));
@@ -60,4 +64,23 @@ test('Fabricantes da unidade em ordem, sem vazios ou duplicatas',()=>{
   listar(unidade('Beta'));
   assert.equal(select.value,'');
   assert.deepEqual(select.opcoes.map(o=>o.value),['','beta']);
+});
+
+test('Autor e editora por unidade, sem correspondências parciais',()=>{
+  const select = {value:'',replaceChildren({opcoes}){this.opcoes=opcoes;}};
+  const txt = v=>String(v??'').trim();
+  const {listar,filtrar} = new Function('document','Option','txt','textoDeBusca',
+    fs.readFileSync('src/features/tcl/tcl-filtros.js','utf8')+
+    ';return {listar:preencherListaTcl,filtrar:filtrarDetalhesTcl}')(
+    documentoLista(select),class {constructor(text){this.text=text;}},txt,v=>txt(v).toLowerCase());
+  const produtos = [{autor:'Ana',editora:'Sol'},{autor:'ANA',editora:'Sol Sul'},
+    {autor:'Ana Maria',editora:'Sol'},{tipoProduto:'outro',autor:'Ignorar'},{}];
+  listar({produtos},'autor','Todos');
+  assert.deepEqual(select.opcoes.map(o=>o.text),['Todos','Ana','Ana Maria']);
+  listar({produtos},'editora','Todas');
+  assert.deepEqual(select.opcoes.map(o=>o.text),['Todas','Sol','Sol Sul']);
+  assert.deepEqual(filtrar(produtos,{autor:'ana',editora:'sol'}),[produtos[0]]);
+  select.value='sol';
+  listar({produtos:[]},'editora','Todas');
+  assert.equal(select.value,'');
 });

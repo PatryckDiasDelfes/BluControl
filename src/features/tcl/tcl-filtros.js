@@ -78,17 +78,25 @@ function inserirSessoesTcl(indice){
 }
 
 function inserirFabricantesTcl(indice){
-  const select = document.getElementById('tcl-fabricante');
+  preencherListaTcl(indice,'fabricante','Todos os fabricantes');
+}
+
+function preencherListaTcl(indice,campo,titulo){
+  const select = document.getElementById('tcl-'+campo);
   const anterior = select.value;
   const nomes = new Map();
   for(const produto of indice.produtos){
-    if(produto.tipoProduto!=='outro')continue;
-    const nome = txt(produto.fabricante);
+    if((produto.tipoProduto==='outro')!==(campo==='fabricante'))continue;
+    const nome = txt(produto[campo]);
     const chave = textoDeBusca(nome);
     if(chave && !nomes.has(chave))nomes.set(chave,nome);
   }
-  const opcoes = [...nomes].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
-  select.replaceChildren(new Option('Todos os fabricantes',''),...opcoes.map(([chave,nome])=>new Option(nome,chave)));
+  const comparar = new Intl.Collator('pt-BR').compare;
+  const opcoes = [...nomes].sort((a,b)=>comparar(a[1],b[1]));
+  const lista = document.createDocumentFragment();
+  lista.append(new Option(titulo,''));
+  for(const [chave,nome] of opcoes)lista.append(new Option(nome,chave));
+  select.replaceChildren(lista);
   select.value = nomes.has(anterior)?anterior:'';
 }
 
@@ -113,10 +121,12 @@ function filtrarDetalhesTcl(produtos,filtros,apenasLocal=false){
     if(filtros.tipo && (p.tipoProduto || 'livro')!==filtros.tipo)return false;
     if(filtros.sessao && !sessoesDoProdutoTcl(p).some(s=>textoDeBusca(s)===filtros.sessao))return false;
     if(filtros.fabricante && textoDeBusca(p.fabricante)!==filtros.fabricante)return false;
-    if(apenasLocal)return true;
+    if((filtros.autor || filtros.editora) && p.tipoProduto==='outro')return false;
+    if(filtros.autor && textoDeBusca(p.autor)!==filtros.autor)return false;
+    if(filtros.editora && textoDeBusca(p.editora)!==filtros.editora)return false;
+    if(apenasLocal || (!filtros.genero && !filtros.assunto))return true;
     const meta = bibliografiaTcl.get(isbnDoProdutoTcl(p));
     const valores = {
-      autor:[p.autor,meta?.autor],editora:[p.editora,meta?.editora],
       genero:[p.genero,meta?.genero],assunto:[p.assunto,p.categoria,meta?.assunto]
     };
     return Object.entries(valores).every(([campo,opcoes])=>!filtros[campo] || opcoes.some(v=>textoDeBusca(v).includes(filtros[campo])));
