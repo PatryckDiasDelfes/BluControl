@@ -1,6 +1,6 @@
 const bibliografiaTcl = new Map();
 let recuperacaoBibliografia;
-const camposFiltroTcl = ['autor','editora','sessao','genero','assunto'];
+const camposFiltroTcl = ['tipo','autor','editora','sessao','genero','assunto'];
 
 function recuperarBibliografiaTcl(){
   recuperacaoBibliografia ||= operarCacheTcl('readonly',store=>store.getAll(),'bibliografia').then(itens=>{
@@ -84,6 +84,7 @@ function filtrosAtuaisTcl(){
 function filtrarDetalhesTcl(produtos,filtros,apenasLocal=false){
   if(!Object.values(filtros).some(Boolean))return produtos;
   return produtos.filter(p=>{
+    if(filtros.tipo && (p.tipoProduto || 'livro')!==filtros.tipo)return false;
     if(filtros.sessao && !sessoesDoProdutoTcl(p).some(s=>textoDeBusca(s)===filtros.sessao))return false;
     if(apenasLocal)return true;
     const meta = bibliografiaTcl.get(isbnDoProdutoTcl(p));
