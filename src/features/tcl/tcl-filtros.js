@@ -130,7 +130,7 @@ function alterarTipoTcl(){
     const entrada = document.getElementById('tcl-'+campo);
     const oculto = campo==='fabricante'?!outros:outros;
     entrada.parentElement.hidden = oculto;
-    if(oculto)entrada.value = '';
+    if(oculto){entrada.value = '';entrada.sincronizarLista?.();}
   }
   renderTcl();
 }
@@ -157,6 +157,7 @@ function filtrarDetalhesTcl(produtos,filtros,apenasLocal=false){
 function limparFiltrosTcl(){
   for(const campo of camposFiltroTcl)document.getElementById('tcl-'+campo).value = '';
   alterarTipoTcl();
+  for(const campo of camposFiltroTcl)document.getElementById('tcl-'+campo).sincronizarLista?.();
 }
 
 async function enriquecerResultadosTcl(){
@@ -190,3 +191,94 @@ async function enriquecerResultadosTcl(){
     renderTcl();
   }finally{botao.disabled = false;}
 }
+
+// O select continua sendo a fonte do valor aplicado ao catálogo.
+function iniciarListasTcl(){
+  const painel = document.getElementById('tcl-lista');
+  const busca = document.getElementById('tcl-lista-busca');
+  const lista = document.getElementById('tcl-lista-opcoes');
+  let atual, opcoes, proxima;
+
+  function adicionarPagina(){
+    const fim = Math.min(proxima+80,opcoes.length);
+    const fragmento = document.createDocumentFragment();
+    while(proxima<fim){
+      const opcao = opcoes[proxima++];
+      const botao = document.createElement('button');
+      botao.type = 'button';
+      botao.textContent = opcao.text;
+      botao.setAttribute('aria-pressed',String(opcao.selected));
+      botao.onclick = ()=>{
+        atual.value = opcao.value;
+        painel.close();
+        atual.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      fragmento.append(botao);
+    }
+    lista.append(fragmento);
+  }
+
+  function pesquisar(){
+    const termo = textoDeBusca(busca.value);
+    opcoes = Array.from(atual.options).filter(o=>!termo || (o.value && textoDeBusca(o.text).includes(termo)));
+    lista.replaceChildren();
+    lista.scrollTop = proxima = 0;
+    if(!opcoes.length)lista.textContent = 'Nenhuma opção encontrada.';
+    else adicionarPagina();
+  }
+
+  busca.oninput = pesquisar;
+  lista.onscroll = ()=>{
+    if(proxima<opcoes.length && lista.scrollHeight-lista.scrollTop-lista.clientHeight<150)adicionarPagina();
+  };
+  painel.onkeydown = e=>{
+    if(e.isComposing)return;
+    if(e.key==='Escape'){e.preventDefault();painel.close();return;}
+    if(e.target===busca && e.key==='Enter'){
+      e.preventDefault();
+      if(busca.value.trim())lista.firstElementChild?.click();
+    }
+    if(e.key==='ArrowDown' || e.key==='ArrowUp'){
+      e.preventDefault();
+      if(e.key==='ArrowUp'){
+        if(e.target!==busca)(e.target.previousElementSibling || busca).focus();
+      }else{
+        if(e.target===lista.lastElementChild)adicionarPagina();
+        (e.target===busca?lista.firstElementChild:e.target.nextElementSibling)?.focus();
+      }
+    }
+  };
+  painel.onclose = ()=>{opcoes=[];lista.replaceChildren();atual=null;};
+  for(const select of document.querySelectorAll('.tcl-filtros-campos select:not(#tcl-tipo)')){
+    const rotulo = select.parentElement;
+    const nome = rotulo.firstChild.textContent.trim();
+    const abrir = document.createElement('button');
+    abrir.type = 'button';
+    abrir.className = 'tcl-abrir-lista';
+    abrir.id = select.id+'-abrir';
+    abrir.setAttribute('aria-haspopup','dialog');
+    rotulo.htmlFor = abrir.id;
+    select.hidden = true;
+    rotulo.append(abrir);
+    function sincronizar(){
+      abrir.textContent = select.selectedOptions[0]?.text || '';
+      abrir.setAttribute('aria-label',nome+' · '+abrir.textContent);
+      if(atual===select && painel.open)pesquisar();
+    }
+    abrir.onclick = ()=>{
+      atual = select;
+      document.getElementById('tcl-lista-titulo').textContent = nome;
+      busca.value = '';
+      busca.placeholder = 'Pesquisar '+nome.toLowerCase()+'…';
+      busca.setAttribute('aria-label',busca.placeholder);
+      pesquisar();
+      painel.showModal();
+      busca.focus();
+    };
+    select.addEventListener('change',sincronizar);
+    select.sincronizarLista = sincronizar;
+    new MutationObserver(sincronizar).observe(select,{childList:true});
+    sincronizar();
+  }
+}
+if(typeof window!=='undefined')iniciarListasTcl();

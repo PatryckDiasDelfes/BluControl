@@ -931,5 +931,10 @@
 <script defer src="/src/features/relatorios/relatorios.js"></script>
 <script defer src="/src/features/conferencia/camera-bipe.js"></script>
 <script defer src="/src/core/app/app.js"></script>
+<dialog id="tcl-lista" aria-labelledby="tcl-lista-titulo">
+  <header><strong id="tcl-lista-titulo"></strong><button type="button" aria-label="Fechar" onclick="this.closest('dialog').close()">×</button></header>
+  <input type="search" id="tcl-lista-busca" autocomplete="off" autofocus>
+  <div id="tcl-lista-opcoes"></div>
+</dialog>
 </body>
 </html>

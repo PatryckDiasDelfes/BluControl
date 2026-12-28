@@ -209,6 +209,26 @@ async function verifyExportsAndTcl(page, list) {
   }
   await page.locator('#nav-tcl').click();
   await page.locator('#tcl-unidade').selectOption({ label: unit });
+  await page.locator('#tcl-filtros summary').click();
+  const buscaFiltro = page.locator('#tcl-lista-busca');
+  await page.locator('#tcl-autor-abrir').click();
+  await buscaFiltro.fill('inexistente');
+  await expect(page.locator('#tcl-lista-opcoes')).toContainText('Nenhuma opção');
+  await buscaFiltro.fill('ASSIS');
+  await buscaFiltro.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#tcl-autor-abrir')).toHaveText('Machado de Assis');
+  await expect(page.locator('#tcl-resultados')).not.toContainText(titleSaga);
+  await page.locator('#tcl-filtros').getByText('Limpar filtros').click();
+  await expect(page.locator('#tcl-autor-abrir')).toHaveText('Todos os autores');
+  for(const campo of ['editora','sessao','genero','assunto','fabricante']){
+    if(campo==='fabricante')await page.locator('#tcl-tipo').selectOption('outro');
+    await page.locator('#tcl-'+campo+'-abrir').click();
+    await expect(buscaFiltro).toBeFocused();
+    await buscaFiltro.press('Escape');
+  }
+  await page.locator('#tcl-tipo').selectOption('');
+  await page.locator('#tcl-filtros summary').click();
   await page.locator('#tcl-busca').fill(isbn);
   await page.locator('#tcl-busca').press('Enter');
   await expect(page.locator('#tcl-modal')).toBeVisible();

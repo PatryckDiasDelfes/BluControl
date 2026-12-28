@@ -761,3 +761,16 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .tcl-livro-citado{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px}
 .tcl-livro-citado a{color:var(--texto-suave);font-size:13px}
 .tcl-historico-ia li{line-height:1.5;border:1px solid var(--borda)}
+
+.tcl-abrir-lista{position:relative;min-width:0;width:100%;min-height:38px;background:var(--bg3);color:var(--texto);border:1px solid var(--borda);border-radius:6px;padding:7px 26px 7px 10px;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}
+.tcl-abrir-lista::after{content:'⌄';position:absolute;right:9px;top:8px}
+#tcl-lista{width:min(420px,94vw);max-height:88dvh;margin:auto;padding:16px;border:1px solid var(--borda);border-radius:14px;background:var(--bg2);color:var(--texto);box-shadow:0 12px 48px #0004}
+#tcl-lista::backdrop{background:#0007}
+#tcl-lista header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+#tcl-lista button{background:transparent;border:0;color:inherit;cursor:pointer;padding:10px;border-radius:6px;text-align:left}
+#tcl-lista header button{font-size:22px;line-height:1}
+#tcl-lista-busca{width:100%;padding:10px;background:var(--bg3);border:1px solid var(--borda);color:inherit;font-size:16px;border-radius:7px}
+#tcl-lista-opcoes{overflow-y:auto;max-height:46dvh;margin-top:10px;overscroll-behavior:contain}
+#tcl-lista-opcoes button{display:block;width:100%;min-height:40px;overflow-wrap:anywhere}
+#tcl-lista button:is(:hover,:focus-visible){background:var(--bg3);outline:1px solid var(--marcador);outline-offset:-2px}
+#tcl-lista button[aria-pressed=true]{background:var(--prim);color:white}
