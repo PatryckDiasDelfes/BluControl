@@ -14,7 +14,7 @@ test('TCL filtra por tipo, combina com seção e volta a Todos',()=>{
     ';return {alterarTipoTcl,filtrarDetalhesTcl,filtrosAtuaisTcl,limparFiltrosTcl}')(document,texto,texto,texto,()=>{});
   const livro = {titulo:'Atlas',localizacao:'Mapas'};
   const mapa = {tipoProduto:'outro',fabricante:'GLOMAPAS',localizacao:'Mapas'};
-  const caneta = {tipoProduto:'outro',localizacao:'Escrita'};
+  const caneta = {fabricante:'Glomapas Sul',tipoProduto:'outro',localizacao:'Escrita'};
   const produtos = [livro,mapa,caneta];
   const resultado = ()=>tcl.filtrarDetalhesTcl(produtos,tcl.filtrosAtuaisTcl());
   assert.deepEqual(resultado(),produtos);
@@ -28,7 +28,7 @@ test('TCL filtra por tipo, combina com seção e volta a Todos',()=>{
   assert.equal(campo('editora').parentElement.hidden,true);
   assert.equal(campo('fabricante').parentElement.hidden,false);
   assert.deepEqual(resultado(),[mapa,caneta]);
-  campo('fabricante').value='glo';
+  campo('fabricante').value='glomapas';
   assert.deepEqual(resultado(),[mapa]);
   campo('tipo').value='livro';
   tcl.alterarTipoTcl();
@@ -43,4 +43,21 @@ test('TCL filtra por tipo, combina com seção e volta a Todos',()=>{
   tcl.limparFiltrosTcl();
   assert.equal(campo('fabricante').parentElement.hidden,true);
   assert.deepEqual(resultado(),produtos);
+});
+
+test('Fabricantes da unidade em ordem, sem vazios ou duplicatas',()=>{
+  const select = {value:'',replaceChildren(...opcoes){this.opcoes=opcoes;}};
+  const listar = new Function('document','Option','txt','textoDeBusca',
+    fs.readFileSync('src/features/tcl/tcl-filtros.js','utf8')+';return inserirFabricantesTcl')(
+    {getElementById:()=>select},class {constructor(text,value){this.text=text;this.value=value;}},
+    v=>String(v??'').trim(),v=>v.toLowerCase());
+  const unidade = (...nomes)=>({produtos:nomes.map(fabricante=>({tipoProduto:'outro',fabricante}))});
+  listar(unidade('Zeta',' Alfa ','ALFA',undefined,''));
+  assert.deepEqual(select.opcoes.map(o=>o.text),['Todos os fabricantes','Alfa','Zeta']);
+  select.value='alfa';
+  listar(unidade('ALFA'));
+  assert.equal(select.value,'alfa');
+  listar(unidade('Beta'));
+  assert.equal(select.value,'');
+  assert.deepEqual(select.opcoes.map(o=>o.value),['','beta']);
 });

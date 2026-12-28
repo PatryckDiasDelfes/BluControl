@@ -534,6 +534,7 @@ async function carregarTcl(){
     if(!indice || rodada!==tokenTcl)return;
     indiceTcl = indice;
     inserirSessoesTcl(indiceTcl);
+    inserirFabricantesTcl(indiceTcl);
     versaoTcl = chave;
     carregandoTcl = false;
     if(telaAtual!=='tcl'){codigoPendenteTcl=null;return;}

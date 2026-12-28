@@ -142,7 +142,7 @@
                   <option value="outro">Outros produtos</option>
                 </select>
               </label>
-              <label hidden>Fabricante <input type="search" id="tcl-fabricante" oninput="programarBuscaTcl()"></label>
+              <label hidden>Fabricante <select id="tcl-fabricante" onchange="renderTcl()"><option value="">Todos os fabricantes</option></select></label>
               <label>Autor <input type="search" id="tcl-autor" oninput="programarBuscaTcl()"></label>
               <label>Editora <input type="search" id="tcl-editora" oninput="programarBuscaTcl()"></label>
               <label>Seção <select id="tcl-sessao" onchange="renderTcl()"><option value="">Todas as seções</option></select></label>

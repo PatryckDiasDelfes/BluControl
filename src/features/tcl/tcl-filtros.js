@@ -77,6 +77,21 @@ function inserirSessoesTcl(indice){
   if(opcoes.includes(valor))select.value = valor;
 }
 
+function inserirFabricantesTcl(indice){
+  const select = document.getElementById('tcl-fabricante');
+  const anterior = select.value;
+  const nomes = new Map();
+  for(const produto of indice.produtos){
+    if(produto.tipoProduto!=='outro')continue;
+    const nome = txt(produto.fabricante);
+    const chave = textoDeBusca(nome);
+    if(chave && !nomes.has(chave))nomes.set(chave,nome);
+  }
+  const opcoes = [...nomes].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
+  select.replaceChildren(new Option('Todos os fabricantes',''),...opcoes.map(([chave,nome])=>new Option(nome,chave)));
+  select.value = nomes.has(anterior)?anterior:'';
+}
+
 function alterarTipoTcl(){
   const outros = document.getElementById('tcl-tipo').value==='outro';
   for(const campo of ['fabricante','autor','editora']){
@@ -97,7 +112,7 @@ function filtrarDetalhesTcl(produtos,filtros,apenasLocal=false){
   return produtos.filter(p=>{
     if(filtros.tipo && (p.tipoProduto || 'livro')!==filtros.tipo)return false;
     if(filtros.sessao && !sessoesDoProdutoTcl(p).some(s=>textoDeBusca(s)===filtros.sessao))return false;
-    if(filtros.fabricante && !textoDeBusca(p.fabricante).includes(filtros.fabricante))return false;
+    if(filtros.fabricante && textoDeBusca(p.fabricante)!==filtros.fabricante)return false;
     if(apenasLocal)return true;
     const meta = bibliografiaTcl.get(isbnDoProdutoTcl(p));
     const valores = {
