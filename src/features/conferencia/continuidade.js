@@ -157,7 +157,57 @@ async function sincronizarBipesPendentes(){
   return sincronizacaoBipes;
 }
 
+const pedidosEstacao = new Map();
+
+// Metadado do fechamento, sem campo "versao" para não entrar nas partes do relatório.
+// Apenas a supervisão pode gravar. Cada aparelho encerra sua própria estação.
+function pedidoEncerramentoRef(id){
+  return db.collection('conferencias').doc(id).collection('partes').doc('pedidoEncerramento');
+}
+
+function observarPedidoEstacao(id){
+  if(pedidosEstacao.has(id))return;
+  const parar = pedidoEncerramentoRef(id).onSnapshot({includeMetadataChanges:true},async snap=>{
+    if(!snap.exists || snap.metadata.fromCache || snap.metadata.hasPendingWrites)return;
+    const pedido = snap.get('solicitadoEm');
+    if(!pedido)return;
+    try{
+      if(await liberarEstacaoBipagem(id,pedido)){
+        toast('Estação sincronizada e encerrada a pedido da supervisão.');
+      }
+    }catch(erro){toast('Não foi possível encerrar a estação. '+mensagemErro(erro));}
+  },()=>pedidosEstacao.delete(id));
+  pedidosEstacao.set(id,parar);
+}
+
+async function estacoesDesteAparelho(){
+  await prepararEstacaoBipagem();
+  const chave = chaveEstacaoBipagem();
+  const snap = await db.collection('abas').get(servidor);
+  return snap.docs.filter(d=>d.get('estacoesBipagem')?.[chave] && !d.get('finalizadaEm')).map(d=>d.id);
+}
+
+async function solicitarEncerramento(id){
+  const ref = listaRef(id);
+  const estacoes = (await ref.get(servidor)).get('estacoesBipagem')||{};
+  if(!Object.keys(estacoes).some(k=>k!==chaveEstacaoBipagem()))return;
+  await pedidoEncerramentoRef(id).set({solicitadoEm:timestamp(),uid:ME.uid});
+  await new Promise((resolve,reject)=>{
+    const fim = setTimeout(()=>{parar();resolve();},8000);
+    const parar = ref.onSnapshot(snap=>{
+      if(Object.keys(snap.get('estacoesBipagem')||{}).some(k=>k!==chaveEstacaoBipagem()))return;
+      clearTimeout(fim);
+      parar();
+      resolve();
+    },erro=>{clearTimeout(fim);reject(erro);});
+  });
+}
+
+
 function iniciarContinuidade(){
+  const retomar = ()=>estacoesDesteAparelho().then(ids=>ids.forEach(observarPedidoEstacao)).catch(()=>{});
+  retomar();
+  window.addEventListener('online',retomar);
   window.addEventListener('online',sincronizarBipesPendentes);
   window.addEventListener('offline',()=>{
     erroFilaBipes = 'Sem conexão. As novas leituras desta lista ficam pendentes neste navegador.';
@@ -238,6 +288,7 @@ async function registrarBipeNestaEstacao(listaId,codigo){
       });
       marcarEstacaoBipagem(listaId,true);
     }
+    observarPedidoEstacao(listaId);
     return guardarEventoLocal(listaId,'bipe',codigo);
   });
 }
@@ -250,41 +301,53 @@ async function conferirPendenciasDaEstacao(listaId){
   }
 }
 
-async function liberarEstacaoBipagem(listaId){
+async function liberarEstacaoBipagem(listaId,pedido=null){
   return operarEstacaoBipagem(listaId,async()=>{
     const chave = chaveEstacaoBipagem();
     await conferirPendenciasDaEstacao(listaId);
     const ref = listaRef(listaId);
-    await db.runTransaction(async tx=>{
+    const encerrada = await db.runTransaction(async tx=>{
       const lista = await tx.get(ref);
       const estacoes = {...(lista.get('estacoesBipagem')||{})};
-      if(!estacoes[chave])return;
+      const estacao = estacoes[chave];
+      if(!estacao)return null;
+      // Um pedido anterior nunca encerra uma estação reaberta.
+      if(pedido && (!estacao.inicio || estacao.inicio.valueOf()>=pedido.valueOf()))return false;
       delete estacoes[chave];
       tx.update(ref,{estacoesBipagem:estacoes,estacaoAlterada:chave});
+      return true;
     });
-    marcarEstacaoBipagem(listaId,false);
+    if(encerrada!==false){
+      marcarEstacaoBipagem(listaId,false);
+      pedidosEstacao.get(listaId)?.();
+      pedidosEstacao.delete(listaId);
+    }
+    return encerrada;
   });
 }
 
 function exigirEstacoesEncerradas(estacoes){
-  const nomes = Object.values(estacoes||{}).map(e=>e.nome);
+  const nomes = Object.entries(estacoes||{}).map(([id,e])=>e.nome+' · '+id.slice(-6));
   if(nomes.length)throw new Error('Aguardando encerramento de '+nomes.length+' estação(ões): '+[...new Set(nomes)].join(', ')+
-    '. Sincronize e use Encerrar nesta estação em cada aparelho.');
+    '. Abra a lista no navegador original, conecte à internet e use “Encerrar nesta estação”.');
 }
 
-async function verificarFilaFechamento(listaId){
+async function verificarFilaFechamento(listaId,solicitar=false){
   const lista = await listaRef(listaId).get(servidor);
   if(lista.get('estacoesBipagem')?.[chaveEstacaoBipagem()])await liberarEstacaoBipagem(listaId);
   else await conferirPendenciasDaEstacao(listaId);
+  if(solicitar && Object.keys(lista.get('estacoesBipagem')||{}).length)await solicitarEncerramento(listaId);
   const atual = await listaRef(listaId).get(servidor);
   exigirEstacoesEncerradas(atual.get('estacoesBipagem'));
 }
 
 function renderEstacoesBipagem(lista){
   const estacoes = lista?.estacoesBipagem||{};
-  const nomes = Object.values(estacoes).map(e=>e.nome);
+  const nomes = Object.entries(estacoes).map(([id,e])=>e.nome+' · '+id.slice(-6)+(id===chaveEstacaoBipagem()?' (este aparelho)':''));
   document.getElementById('bipe-estacoes-abertas').textContent = nomes.length?
     nomes.length+' estação(ões) em aberto: '+[...new Set(nomes)].join(', '):'';
+  document.getElementById('bipe-ajuda-encerramento').hidden = !modoGestao ||
+    !Object.keys(estacoes).some(id=>id!==chaveEstacaoBipagem());
   document.getElementById('bipe-encerrar-estacao').hidden = !ME.uid || !estacoes[chaveEstacaoBipagem()];
 }
 

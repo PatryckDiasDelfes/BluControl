@@ -191,8 +191,23 @@ async function verifyStations(admin, worker, list) {
   await worker.page.locator('#nav-bipe').click();
   await expect.poll(() => worker.page.evaluate(id => Boolean(abasBipe[id]), list)).toBe(true);
   await worker.page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
-  await worker.page.locator('#bipe-encerrar-estacao').click();
-  await expect.poll(receipts).toBe(2);
+  await admin.locator('#nav-bipe').click();
+  await admin.evaluate(id=>{selecionarLista(id);abrirModoConferencia('bipar');},list);
+  await expect(admin.locator('#bipe-ajuda-encerramento')).toBeVisible();
+  await admin.locator('#btn-finalizar').click();
+  await expect(admin.locator('#modal-finalizar')).toBeVisible({timeout:12000});
+  await admin.locator('#modal-finalizar .btn-x').click();
+  await expect(admin.locator('#bipe-ajuda-encerramento')).toBeHidden();
+  await expect(worker.page.locator('#bipe-encerrar-estacao')).toBeHidden();
+  await scan(worker.page);
+  await expect(worker.page.locator('#bipe-encerrar-estacao')).toBeVisible();
+  await expect.poll(receipts).toBe(3);
+  await worker.page.locator('#nav-config').click();
+  await worker.page.locator('#conta-gestao').click();
+  await expect(worker.page.locator('#login-email')).toBeVisible();
+  await worker.page.goto(origin);
+  await expect(worker.page.locator('#nav-bipe')).toBeVisible();
+
   await expect.poll(() => admin.evaluate(async id => Object.keys((await listaRef(id).get({source:'server'})).get('estacoesBipagem') || {}).length, list)).toBe(0);
   await admin.evaluate(id => verificarFilaFechamento(id), list);
   console.log('Leitura offline preservada e bloqueio entre estações confirmado na interface e no Firestore.');
@@ -351,13 +366,33 @@ async function verifyCatalogDeletion(page, list) {
 async function finalizeList(page, list) {
   await page.locator('#nav-bipe').click();
   await page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
+  // Simula expiração da consulta global e falha no meio da resposta.
+  await page.evaluate(()=>{
+    const original = window.fetch;
+    window.falhasConsulta = 0;
+    window.fetch = async (url,opts)=>{
+      if(String(url).endsWith(':runQuery') && JSON.parse(opts.body).structuredQuery.from[0].allDescendants){
+        if(++window.falhasConsulta===1)throw new DOMException('timeout','TimeoutError');
+        return Response.json([{error:{status:'UNAVAILABLE'}}]);
+      }
+      return original(url,opts);
+    };
+    window.restaurarFetch = ()=>{window.fetch=original;};
+  });
   await page.locator('#btn-finalizar').click();
   await expect(page.locator('#modal-finalizar')).toBeVisible();
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#btn-salvar-conferencia').click();
   await expect.poll(() => page.evaluate(async id => Boolean((await listaRef(id).get({source:'server'})).get('finalizadaEm')), list),
     { timeout: 15000 }).toBe(true);
-  console.log('Fechamento da lista depois de sincronizar as estações confirmado.');
+  const gravado = await page.evaluate(async id=>{
+    window.restaurarFetch();
+    const doc = await db.collection('conferencias').doc(id).get(servidor);
+    return {falhas:window.falhasConsulta,bipes:doc.get('totais.totalBipes')};
+  },list);
+  assert.ok(gravado.falhas>=2);
+  assert.equal(gravado.bipes,3);
+  console.log('Fechamento preservou os três bipes após falhas da consulta global.');
 }
 
 async function verifyFuros(page) {

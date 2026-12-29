@@ -4,9 +4,9 @@ const camposLeitura = ['codigo','operador','uid','cor','at','resultado','alerta'
 
 async function consultarBipesFirestore(listaId,sessaoId,acao,consulta){
   const usuario = auth.currentUser;
-  if(!usuario || usuario.uid!==ME.uid)throw new Error('Entre novamente para consultar bipagens.');
+  if(!usuario || usuario.uid!==ME.uid)throw Object.assign(new Error('Entre novamente para consultar bipagens.'),{code:'unauthenticated'});
   const token = await usuario.getIdToken();
-  if(auth.currentUser?.uid!==usuario.uid)throw new Error('A sessão de acesso mudou.');
+  if(auth.currentUser?.uid!==usuario.uid)throw Object.assign(new Error('A sessão de acesso mudou.'),{code:'unauthenticated'});
   const projeto = encodeURIComponent(firebase.app().options.projectId);
   const lista = 'abas/'+encodeURIComponent(listaId);
   const pasta = sessaoId && sessaoId!==semSessaoId?lista+'/sessoes/'+encodeURIComponent(sessaoId):lista;
@@ -63,6 +63,9 @@ async function consultarLeituras(listaId,{sessaoId,limite,cursor,uid}={}){
     if(cursor)structuredQuery.startAt = {values:cursor,before:false};
   }
   const resposta = await consultarBipesFirestore(listaId,sessaoId,'runQuery',{structuredQuery});
+  if(!Array.isArray(resposta) || resposta.some(r=>r.error)){
+    throw new Error('O servidor não concluiu a consulta das bipagens.');
+  }
   const docs = resposta.filter(r=>r.document).map(r=>r.document);
   const ultimo = docs.at(-1);
   return {

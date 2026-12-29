@@ -1194,8 +1194,10 @@ async function abrirFinalizar(){
   if(botao.dataset.carregando)return;
   botao.dataset.carregando = '1';
   botao.disabled = true;
+  const texto = botao.textContent;
+  botao.textContent = 'Sincronizando estações…';
   try{
-    await verificarFilaFechamento(listaId);
+    await verificarFilaFechamento(listaId,true);
     const lista = await carregarConferencia(listaId);
     if(ME.listaAtiva!==listaId)return;
     const relatorio = montarRelatorioDaLista(listaId,lista);
@@ -1204,6 +1206,7 @@ async function abrirFinalizar(){
     document.getElementById('modal-finalizar').style.display = 'flex';
   }catch(erro){toast('Falha ao carregar a conferência. '+mensagemErro(erro));}
   finally{
+    botao.textContent = texto;
     delete botao.dataset.carregando;
     atualizarEstadoBipe();
   }
@@ -1218,7 +1221,7 @@ async function salvarConferencia(){
   botao.disabled = true;
   let removidas = 0;
   try{
-    await verificarFilaFechamento(listaId);
+    await verificarFilaFechamento(listaId,true);
     let lista = await carregarConferencia(listaId);
     let relatorio = montarRelatorioDaLista(listaId,lista);
     const pendentes = pendenciasDoFechamento(relatorio);

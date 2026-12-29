@@ -325,6 +325,10 @@
           <p class="ajuda" id="status-bipe" role="status"></p>
           <p id="continuidade-lista" class="ajuda"></p>
           <p id="bipe-estacoes-abertas" class="ajuda" role="status"></p>
+          <div id="bipe-ajuda-encerramento" hidden>
+            <p class="ajuda">Ao finalizar, os aparelhos conectados sincronizam as leituras e encerram a estação. Se uma estação continuar aberta, reabra o BluControl no navegador original em modo Operador e confira a sincronização antes de tentar novamente.</p>
+            <a class="btn sec btn-sm" href="./" target="_blank" rel="noopener">Abrir modo Operador neste navegador</a>
+          </div>
           <button type="button" id="bipe-encerrar-estacao" class="btn sec btn-sm" onclick="encerrarEstacaoAtual()" hidden>Encerrar nesta estação</button>
           <p id="fila-bipes-status" class="ajuda" role="status"></p>
           <button id="fila-bipes-retry" class="btn sec btn-sm" type="button" onclick="sincronizarBipesPendentes()" hidden>Sincronizar pendências</button>

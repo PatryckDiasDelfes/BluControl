@@ -50,7 +50,17 @@ function mostrarEstadoLogin(mensagem='',ocupado=false){
   document.getElementById('btn-recuperar-senha').disabled = ocupado;
 }
 
-function abrirModoAcesso(gestao){
+async function abrirModoAcesso(gestao){
+  if(gestao && !modoGestao && ME.uid){
+    fecharCamera();
+    try{
+      await encerrarTrechoBipagem();
+      for(const id of await estacoesDesteAparelho())await liberarEstacaoBipagem(id);
+    }catch(erro){
+      toast('Confira a sincronização antes de entrar na gestão. '+mensagemErro(erro));
+      return;
+    }
+  }
   const destino = new URL(location.href);
   if(gestao)destino.searchParams.set('acesso','gestao');
   else destino.searchParams.delete('acesso');

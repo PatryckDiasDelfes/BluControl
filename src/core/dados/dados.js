@@ -50,7 +50,8 @@ function listaAberta(snap){
 }
 
 function mensagemErro(erro){
-  const codigo = (erro?.code || '').split('/').pop();
+  if(erro?.name==='TimeoutError')return 'A consulta demorou demais. Confira a conexão e tente novamente.';
+  const codigo = String(erro?.code || '').split('/').pop();
   if(codigo === 'permission-denied' || codigo === 'unauthenticated'){
     return 'O Firebase negou o acesso. Confira o perfil da conta e as regras do Firestore.';
   }
@@ -460,7 +461,12 @@ async function carregarConferencia(listaId,{incluirAtividade=true,incluirRevisoe
     listaAberta(pai);
     const [snapSessoes,consulta,revisoes,atividade] = await Promise.all([
       lista.collection('sessoes').get(servidor),
-      consultarLeituras(listaId).catch(erro=>{if(erro.code==='permission-denied')return null;throw erro;}),
+      // Se a consulta agregada falhar, leia cada seção e os bipes diretos
+      // no servidor. Qualquer erro nessas leituras interrompe o fechamento.
+      consultarLeituras(listaId).catch(erro=>{
+        if(erro.code==='unauthenticated')throw erro;
+        return null;
+      }),
       incluirRevisoes?lista.collection('revisoes').get(servidor):null,
       incluirAtividade?lista.collection('atividadeBipagem').get(servidor):null
     ]);
