@@ -337,6 +337,12 @@ function ouvirAbas(){
     let mudou = false;
     for(const doc of snap.docs){
       const dados = doc.data();
+      // Uma estação encerrada remotamente precisa se registrar antes de novos bipes.
+      const chave = chaveEstacaoBipagem();
+      if(chave && !doc.metadata.fromCache && !doc.metadata.hasPendingWrites &&
+          !dados.estacoesBipagem?.[chave] && estacaoConfirmada(doc.id)){
+        marcarEstacaoBipagem(doc.id,false);
+      }
       if(dados.finalizadaEm || dados.arquivadaEm)continue;
       ativas.add(doc.id);
       mudou = prepararLista(doc.id,dados) || mudou;

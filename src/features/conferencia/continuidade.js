@@ -341,9 +341,52 @@ async function verificarFilaFechamento(listaId,solicitar=false){
   exigirEstacoesEncerradas(atual.get('estacoesBipagem'));
 }
 
+async function forcarEncerramentoEstacao(listaId,id,estacao,botao){
+  if(!exigirPermissao('admin') || botao.disabled || listaId!==ME.listaAtiva)return;
+  const nome = abasBipe[listaId]?.nome;
+  const rotulo = estacao.nome+' · '+id.slice(-6);
+  if(!nome || !confirm('Forçar o encerramento da estação '+rotulo+' na lista “'+nome+'”?\n\nUse apenas se não tiver mais acesso ao aparelho. As leituras já sincronizadas serão mantidas. Leituras pendentes no aparelho podem ficar fora do relatório se você finalizar a lista.\n\nEncerrar somente esta estação?'))return;
+  botao.disabled = true;
+  try{
+    const ref = listaRef(listaId);
+    const registro = db.collection('auditoria').doc();
+    await db.runTransaction(async tx=>{
+      const pai = await tx.get(ref);
+      listaAberta(pai);
+      const estacoes = {...pai.get('estacoesBipagem')};
+      const atual = estacoes[id];
+      if(!atual || atual.uid!==estacao.uid || !atual.inicio?.isEqual(estacao.inicio) || pai.get('nome')!==nome){
+        throw new Error('A estação ou a lista mudou. Confira os dados e tente novamente.');
+      }
+      delete estacoes[id];
+      tx.update(ref,{estacoesBipagem:estacoes,estacaoAlterada:id});
+      tx.set(registro,{uid:ME.uid,nome:ME.nome,at:timestamp(),
+        texto:'Encerramento forçado · '+nome+' ('+listaId+') · '+rotulo+' · '+id});
+    });
+    toast('Estação '+rotulo+' encerrada. Confira o resumo antes de finalizar.');
+  }catch(erro){
+    toast(erro.code==='permission-denied'?'O Firebase não autorizou o encerramento. Confira o perfil e as regras de estações.':mensagemErro(erro));
+  }finally{botao.disabled=false;}
+}
+
 function renderEstacoesBipagem(lista){
   const estacoes = lista?.estacoesBipagem||{};
   const nomes = Object.entries(estacoes).map(([id,e])=>e.nome+' · '+id.slice(-6)+(id===chaveEstacaoBipagem()?' (este aparelho)':''));
+  const painel = document.getElementById('bipe-forcar-estacoes');
+  const listaId = ME.listaAtiva;
+  painel.replaceChildren();
+  if(pode('admin')){
+    for(const [id,estacao] of Object.entries(estacoes)){
+      if(id===chaveEstacaoBipagem() || !estacao.inicio)continue;
+      const botao = document.createElement('button');
+      botao.type = 'button';
+      botao.className = 'btn sec btn-sm';
+      botao.textContent = 'Forçar encerramento · '+estacao.nome+' · '+id.slice(-6)+' · '+dataBr.format(dataMs(estacao.inicio));
+      botao.onclick = ()=>forcarEncerramentoEstacao(listaId,id,estacao,botao);
+      painel.append(botao);
+    }
+  }
+  painel.hidden = !painel.childElementCount;
   document.getElementById('bipe-estacoes-abertas').textContent = nomes.length?
     nomes.length+' estação(ões) em aberto: '+[...new Set(nomes)].join(', '):'';
   document.getElementById('bipe-ajuda-encerramento').hidden = !modoGestao ||

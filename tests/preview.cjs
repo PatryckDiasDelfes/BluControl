@@ -363,6 +363,48 @@ async function verifyCatalogDeletion(page, list) {
   console.log('Migração pelo modal e exclusão confirmadas. A conferência preservou o livro que saiu da base ativa.');
 }
 
+async function verifyForceClose(browser,admin,worker,list){
+  const supervisor = await login(browser,await fixture('supervisor','Supervisor QA'));
+  await worker.evaluate(async id=>{
+    for(const chave of ['perdida-111111','perdida-222222']){
+      const ref = listaRef(id);
+      const estacoes = (await ref.get(servidor)).get('estacoesBipagem')||{};
+      await ref.update({estacaoAlterada:chave,estacoesBipagem:{...estacoes,
+        [chave]:{uid:ME.uid,nome:ME.nome,inicio:timestamp()}}});
+    }
+  },list);
+  for(const page of [admin,supervisor.page]){
+    await page.locator('#nav-bipe').click();
+    await expect.poll(()=>page.evaluate(id=>Boolean(abasBipe[id]),list)).toBe(true);
+    await page.evaluate(id=>{selecionarLista(id);abrirModoConferencia('bipar');},list);
+    await expect(page.locator('#bipe-estacoes-abertas')).toContainText('111111');
+  }
+  await expect(supervisor.page.locator('#bipe-forcar-estacoes')).toBeHidden();
+  const negado = await supervisor.page.evaluate(async id=>{
+    const ref = listaRef(id);
+    const estacoes = (await ref.get(servidor)).get('estacoesBipagem');
+    delete estacoes['perdida-111111'];
+    try{await ref.update({estacoesBipagem:estacoes,estacaoAlterada:'perdida-111111'});return '';}
+    catch(e){return e.code;}
+  },list);
+  assert.equal(negado,'permission-denied');
+  await supervisor.context.close();
+  const botoes = admin.locator('#bipe-forcar-estacoes button');
+  const alvo = botoes.filter({hasText:'111111'});
+  admin.once('dialog',d=>d.dismiss());
+  await alvo.click();
+  await expect(botoes).toHaveCount(2);
+  admin.once('dialog',d=>d.accept());
+  await alvo.click();
+  await expect(botoes).toHaveCount(1);
+  await expect(botoes).toContainText('222222');
+  admin.once('dialog',d=>d.accept());
+  await botoes.click();
+  await expect(botoes).toHaveCount(0);
+  await expect.poll(()=>admin.evaluate(async id=>Object.keys((await listaRef(id).get(servidor)).get('estacoesBipagem')).length,list)).toBe(0);
+  console.log('Encerramento forçado individual, cancelamento e restrição administrativa confirmados.');
+}
+
 async function finalizeList(page, list) {
   await page.locator('#nav-bipe').click();
   await page.evaluate(id => { selecionarLista(id); abrirModoConferencia('bipar'); }, list);
@@ -492,6 +534,7 @@ async function main() {
     await verifyCatalogDeletion(admin.page, list);
     await verifyStations(admin.page, worker, list);
     await verifyExportsAndTcl(admin.page, list);
+    await verifyForceClose(browser,admin.page,worker.page,list);
     await finalizeList(admin.page, list);
     await verifyFuros(admin.page);
     await verifyOperatorChat(worker.page);

@@ -170,7 +170,7 @@ service cloud.firestore {
           (id in depois ?
             (!(id in antes) && estacao.keys().hasOnly(['uid','nome','inicio']) &&
               estacao.uid == request.auth.uid && estacao.nome == perfilAtual().nome && estacao.inicio == request.time) :
-            (id in antes && antes[id].uid == request.auth.uid));
+            (id in antes && (antes[id].uid == request.auth.uid || admin())));
       }
       function dadosDaListaProtegidos() {
         return !camposAlterados().hasAny(['estacoesBipagem','estacaoAlterada']) &&
